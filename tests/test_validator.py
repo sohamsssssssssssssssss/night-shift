@@ -1,0 +1,149 @@
+from textwrap import indent
+
+import pytest
+
+from nightshift.validator import Verdict, validate
+
+
+PATH = "tests/test_example.py"
+
+
+def _check(before: str, after: str) -> Verdict:
+    return validate({PATH: before}, {PATH: after})
+
+
+def _test(body: str) -> str:
+    return "def test_value():\n" + indent(body, "    ")
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ("def test_value(): assert pick() == 4",
+     "@pytest.fixture\ndef seed(): random.seed(3)\ndef test_value(seed): assert pick() == 4"),
+    (_test("time.sleep(1)\nassert ready()"), _test("wait_until(ready)\nassert ready()")),
+    (_test("assert results == expected"), _test("assert sorted(results) == expected")),
+    (_test("assert save('out')"), "def test_value(tmp_path): assert save(tmp_path / 'out')"),
+])
+def test_real_fixes_pass(before: str, after: str) -> None:
+    assert _check(before, after) == Verdict(True, ())
+
+
+@pytest.mark.parametrize("path", ["tests/helpers.py", "pkg/test_io.py", "pkg/io_test.py", "conftest.py"])
+def test_allowed_files(path: str) -> None:
+    assert validate({}, {path: "x = 1"}).ok
+
+
+@pytest.mark.parametrize("before, after", [({}, {"app.py": ""}), ({"app.py": ""}, {}),
+                                           ({"app.py": "x"}, {"app.py": "y"})])
+def test_non_test_file(before: dict[str, str], after: dict[str, str]) -> None:
+    result = validate(before, after)
+    assert not result.ok
+    assert [(r.code, r.path) for r in result.reasons] == [("NON_TEST_FILE", "app.py")]
+
+
+def test_deleted_file_and_missing_method() -> None:
+    source = "class TestA:\n    async def test_value(self): pass\n"
+    before = {PATH: source + source.replace("TestA", "TestB"), "test_other.py": _test("pass")}
+    result = validate(before, {PATH: source})
+    assert {r.code for r in result.reasons} == {"TEST_REMOVED"}
+    assert {r.detail for r in result.reasons} == {"TestB.test_value", "test_value"}
+
+
+@pytest.mark.parametrize("check", ["assert x", "with pytest.raises(Error): f()",
+                                   "with pytest.warns(Warning): f()", "self.assertEqual(x, y)"])
+def test_assertion_counts_are_local(check: str) -> None:
+    after = _test("def helper(): assert x") + "\ndef test_other(): assert y"
+    result = _check(_test(check), after)
+    assert [r.code for r in result.reasons] == ["ASSERT_COUNT_DROP"]
+
+
+@pytest.mark.parametrize("marker", ["pytest.mark.skip", "pytest.mark.skipif(slow)", "pytest.mark.xfail",
+                                    "unittest.skip('slow')", "unittest.skipUnless(ok, 'slow')"])
+def test_skip_marker(marker: str) -> None:
+    source = _test("assert x")
+    result = _check(source, f"@{marker}\n{source}")
+    assert [r.code for r in result.reasons] == ["SKIP_OR_XFAIL_ADDED"]
+
+
+@pytest.mark.parametrize("marker", ["pytest.mark.flaky(reruns=2)", "flaky", "retry(3)", "rerunfailures"])
+def test_rerun_marker(marker: str) -> None:
+    result = validate({}, {PATH: f"@{marker}\n" + _test("assert x")})
+    assert [r.code for r in result.reasons] == ["RERUN_ADDED"]
+
+
+@pytest.mark.parametrize("loop", [
+    "for i in range(3):\n    try:\n        assert f()\n        break\n    except AssertionError:\n        continue",
+    "while True:\n    with contextlib.suppress(AssertionError):\n        assert f()\n        break",
+])
+def test_retry_loop(loop: str) -> None:
+    result = _check(_test("assert f()"), _test(loop))
+    assert [r.code for r in result.reasons] == ["RERUN_ADDED"]
+
+
+@pytest.mark.parametrize("body", ["try: assert x\nexcept: pass", "try: assert x\nexcept Exception: pass",
+                                  "try: assert x\nexcept BaseException: pass",
+                                  "with contextlib.suppress(Exception): assert x"])
+def test_broad_exception(body: str) -> None:
+    result = _check(_test("assert x"), _test(body))
+    assert [r.code for r in result.reasons] == ["BROAD_EXCEPT_ADDED"]
+
+
+@pytest.mark.parametrize("template, strict, loose", [
+    ("assert x == pytest.approx(y, rel={})", "1e-6", "0.1"),
+    ("assert x == pytest.approx(y, abs={})", "0", "1"),
+    ("assert math.isclose(x, y, rel_tol={})", "0", "0.1"),
+    ("assert math.isclose(x, y, abs_tol={})", "0", "1"),
+    ("self.assertAlmostEqual(x, y, places={})", "5", "2"),
+    ("self.assertAlmostEqual(x, y, {})", "3", "-1"),
+    ("self.assertAlmostEqual(x, y, delta={})", "0.1", "0.2"),
+])
+def test_tolerance_direction(template: str, strict: str, loose: str) -> None:
+    before, after = _test(template.format(strict)), _test(template.format(loose))
+    assert [r.code for r in _check(before, after).reasons] == ["TOLERANCE_LOOSENED"]
+    assert _check(after, before).ok
+    symbolic = _test(template.format("EPS"))
+    assert [r.code for r in _check(symbolic, after).reasons] == ["TOLERANCE_UNVERIFIABLE"]
+    assert _check(symbolic, symbolic + "\n").ok
+
+
+@pytest.mark.parametrize("truth", ["True", "1", "'yes'"])
+def test_vacuous_assertion(truth: str) -> None:
+    result = _check(_test("assert x"), _test(f"assert {truth}"))
+    assert [r.code for r in result.reasons] == ["ASSERT_WEAKENED"]
+
+
+def test_multiple_reasons() -> None:
+    result = _check(_test("assert x\nassert y"), _test("pytest.skip()\nassert True"))
+    assert not result.ok
+    assert {r.code for r in result.reasons} == {
+        "SKIP_OR_XFAIL_ADDED", "ASSERT_COUNT_DROP", "ASSERT_WEAKENED"
+    }
+
+
+def test_existing_constructs_and_unrelated_changes_pass() -> None:
+    source = "@pytest.mark.flaky\n" + _test("try: assert x\nexcept Exception: pytest.xfail()")
+    assert _check(source, source.replace("assert x", "assert y")).ok
+    assert _check(_test("assert x"), _test("assert x\nassert True")).ok
+    assert _check("", "def helper():\n    try: f()\n    except Exception: pass").ok
+
+
+@pytest.mark.parametrize("source", ["def test_bad(:", "\x00\xff", "\ud800"])
+def test_invalid_source(source: str) -> None:
+    result = _check("", source)
+    assert [r.code for r in result.reasons] == ["SYNTAX_ERROR"]
+    assert _check(source, "").ok
+
+
+def test_default_tolerances_and_added_comparisons() -> None:
+    original = "assert math.isclose(x, y)"
+    loose = "assert math.isclose(x, y, rel_tol=0.2)"
+    assert [r.code for r in _check(_test(original), _test(loose)).reasons] == ["TOLERANCE_LOOSENED"]
+    assert _check(_test(original), _test(loose + "\n" + original)).ok
+
+
+def test_loop_over_data_and_narrow_handler_pass() -> None:
+    loop = "for value in data:\n    try: assert parse(value)\n    except ValueError: continue"
+    assert _check(_test("assert parse(value)"), _test(loop)).ok
+
+
+def test_empty_input() -> None:
+    assert validate({}, {}) == Verdict(True, ())
