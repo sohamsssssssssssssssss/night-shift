@@ -1,0 +1,8 @@
+__pycache__/
+.venv/
+node_modules/
+state/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.pytest_cache/
