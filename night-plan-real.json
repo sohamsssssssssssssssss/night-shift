@@ -5,8 +5,8 @@
       "repo_path": "/Users/soham/ns-work/plan/click-parallel-pager",
       "test_id": "tests/test_utils.py::test_echo_via_pager",
       "image": "ns-click-04ef3a6f473d",
-      "baseline_trials": 40,
-      "max_candidate_trials": 500,
+      "baseline_trials": 150,
+      "max_candidate_trials": 20000,
       "draft_pr": {
         "fork_owner": "sohamsssssssssssssssss",
         "fork_repo": "click",
@@ -18,8 +18,8 @@
       "repo_path": "/Users/soham/ns-work/plan/anyio-worker-thread-pooling",
       "test_id": "tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling",
       "image": "ns-anyio-5169f1d1d381",
-      "baseline_trials": 40,
-      "max_candidate_trials": 500,
+      "baseline_trials": 150,
+      "max_candidate_trials": 20000,
       "draft_pr": {
         "fork_owner": "sohamsssssssssssssssss",
         "fork_repo": "anyio",
@@ -31,8 +31,8 @@
       "repo_path": "/Users/soham/ns-work/plan/trio-scheduler-order",
       "test_id": "trio/tests/test_scheduler_determinism.py::test_the_trio_scheduler_is_not_deterministic",
       "image": "ns-trio-475a84618e00",
-      "baseline_trials": 40,
-      "max_candidate_trials": 500,
+      "baseline_trials": 150,
+      "max_candidate_trials": 20000,
       "draft_pr": {
         "fork_owner": "sohamsssssssssssssssss",
         "fork_repo": "trio",

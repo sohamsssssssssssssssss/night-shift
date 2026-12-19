@@ -9,7 +9,8 @@
     "image": "ns-click-04ef3a6f473d",
     "baseline_fail_rate_40": 1.0,
     "fix_fail_rate_40": 0.0,
-    "category": "shared temporary file"
+    "category": "shared temporary file",
+    "replay_note": "deterministic failure under the replayed parallel configuration (40/40), intermittent upstream"
   },
   {
     "id": "anyio-worker-thread-pooling",
