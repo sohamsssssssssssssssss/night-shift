@@ -36,5 +36,10 @@ if (scenario === 'source') {
 } else {
   const test = 'tests/test_hash.py';
   writeFileSync(test, readFileSync(test, 'utf8').replace('list(shifts())', 'sorted(shifts())'));
+  if (task.includes('Sonar findings')) {
+    assert.match(task, /python:S1/);
+    assert.match(readFileSync(test, 'utf8'), /sorted\(shifts\(\)\)/);
+    appendFileSync(test, '\n# Sonar revision fixture\n');
+  }
 }
 console.log(JSON.stringify({ status: 'success', exit_code: 0, final_text: 'Sorted shifts.', usage: { total_tokens: 12 } }));

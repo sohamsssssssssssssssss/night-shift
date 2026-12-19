@@ -6,10 +6,13 @@ import { engineer, patchPath, SAFE_PATH, type ExitHandler } from './engineer.ts'
 import { inputFor, type NightCase, type Plan } from './night-plan.ts';
 import type { Activity } from './night-worker.ts';
 import { jobDirectory, root } from './workflow.ts';
+import { pollGate, shouldRevise, type SonarFetcher, type SonarGate } from './sonar-loop.ts';
 
 export type Progress = {
   job: string; round: number; restart?: number; deadline?: number; decision?: string; reasons?: string[];
   total: number; pr?: string; blocked?: boolean; upper?: number;
+  sonar?: SonarGate; sonar_history?: SonarGate[]; sonar_revisions?: number; sonar_until?: number;
+  revision_job?: string;
 };
 export type State = { plan: Plan; simulated: boolean; start: string; calls: number; cases: Progress[] };
 export type Driver = {
@@ -35,9 +38,18 @@ export async function report(dir: string) {
   console.log(stdout.trim());
 }
 
-export function activities(driver: Driver, item: NightCase, row: Progress): Activity[] {
+const fetchSonar: SonarFetcher = async (pr, files, timeout) => {
+  const result = execute(python, ['-m', 'nightshift.sonar', pr], { cwd: root, env: env(), timeout });
+  result.child.stdin!.end(JSON.stringify(files));
+  return JSON.parse((await result).stdout);
+};
+
+export function activities(driver: Driver, item: NightCase, row: Progress, services: {
+  fetchSonar?: SonarFetcher; publish?: (job: string) => Promise<{ pr: string }>;
+} = {}): Activity[] {
   const { state, emit, save } = driver;
-  const { job, round } = row;
+  const { round } = row;
+  const job = round ? row.revision_job ?? row.job : row.job;
   const input = inputFor(item, job);
   const dir = jobDirectory(job);
   const patch = patchPath(dir);
@@ -46,12 +58,12 @@ export function activities(driver: Driver, item: NightCase, row: Progress): Acti
   const record = join(dir, 'engineer/engineer.json');
   const engineerResult = () => JSON.parse(readFileSync(record, 'utf8'));
 
-  async function guard(action: string) {
+  async function guard(action: string, activeJob = job) {
     if (driver.stopping()) throw new Error('Stopped');
-    const request = { action, job, deadline, calls: state.calls, max_calls: state.plan.limits.max_tirion_calls,
+    const request = { action, job: activeJob, deadline, calls: state.calls, max_calls: state.plan.limits.max_tirion_calls,
       draft_pr: item.draft_pr };
     const result = execute(python, ['-m', 'nightshift.envelope'], {
-      cwd: root, env: { ...env(), NIGHTSHIFT_JOB_DIR: dir },
+      cwd: root, env: { ...env(), NIGHTSHIFT_JOB_DIR: jobDirectory(activeJob) },
     });
     result.child.stdin!.end(JSON.stringify(request));
     const response = JSON.parse((await result).stdout);
@@ -63,10 +75,11 @@ export function activities(driver: Driver, item: NightCase, row: Progress): Acti
     return response;
   }
 
-  async function stage(name: string, args: string[]) {
+  async function stage(name: string, args: string[], activeJob = job) {
+    const dir = jobDirectory(activeJob);
     const options = { cwd: root, env: { ...env(), PATH: SAFE_PATH, NIGHTSHIFT_LOCK: join(dir, 'stage.lock'),
       NIGHTSHIFT_DEADLINE_MS: String(deadline) } };
-    const argv = ['-m', 'nightshift.night_stage', name, '--db', join(dir, 'ledger.sqlite3'), '--job', job, ...args];
+    const argv = ['-m', 'nightshift.night_stage', name, '--db', join(dir, 'ledger.sqlite3'), '--job', activeJob, ...args];
     const { stdout } = await execute(python, argv, options);
     return JSON.parse(stdout);
   }
@@ -74,7 +87,7 @@ export function activities(driver: Driver, item: NightCase, row: Progress): Acti
   function activity(name: string, body: () => Promise<void>, action = 'step'): Activity {
     return { name, async run() {
       driver.step = name;
-      await guard(action);
+      if (action) await guard(action);
       emit('step.started', { round });
       await body();
       save();
@@ -82,8 +95,62 @@ export function activities(driver: Driver, item: NightCase, row: Progress): Acti
     } };
   }
 
-  const baseline = () => stage('baseline', ['--include-failure-tail', '--repo', input.repo, '--test', input.test,
-    '--image', input.image, '--baseline-n', input['baseline-n'], '--hashseed-random']);
+  const baseline = (activeJob = job) => stage('baseline', ['--include-failure-tail', '--repo', input.repo,
+    '--test', input.test, '--image', input.image, '--baseline-n', input['baseline-n'], '--hashseed-random'], activeJob);
+
+  const publish = (activeJob: string) => services.publish?.(activeJob) ?? guard('publish', activeJob);
+
+  async function sonar() {
+    if (!row.pr || row.sonar?.pr === row.pr) return;
+    row.sonar_until ??= Math.min(deadline, Date.now() + 15 * 60_000);
+    save();
+    const active = jobDirectory(row.revision_job ?? job);
+    const { changedFiles } = JSON.parse(readFileSync(join(active, 'engineer/engineer.json'), 'utf8'));
+    row.sonar = await pollGate(row.pr, changedFiles, row.sonar_until, () => guard('step'),
+      services.fetchSonar ?? fetchSonar);
+    delete row.sonar_until;
+    emit('sonar.gate', { pr: row.pr, status: row.sonar.status, issues_count: row.sonar.issues.length });
+  }
+
+  async function revise() {
+    if (row.sonar_history?.length || Date.now() >= deadline) return;
+    const gate = row.sonar;
+    const revisionJob = row.revision_job ?? `${job}-sonar`;
+    const revisionDir = jobDirectory(revisionJob);
+    const savedPatch = existsSync(join(revisionDir, 'engineer/engineer.json'));
+    if (!gate || !savedPatch && !shouldRevise(gate, row.sonar_revisions ?? 0,
+      state.calls, state.plan.limits.max_tirion_calls)) return;
+    await guard('step');
+    row.revision_job = revisionJob;
+    save();
+    mkdirSync(revisionDir, { recursive: true });
+    const original = await baseline();
+    const result = await engineer(input, revisionDir, original, Object.assign(
+      (code: number, retry: boolean) => onExit(code, retry), {
+        singleCall: true,
+        beforeCall: async () => {
+          await guard('tirion', revisionJob);
+          row.sonar_revisions = 1;
+          state.calls++;
+          save();
+          emit('tirion.started', { calls: state.calls, revision: true });
+          return Math.max(1, deadline - Date.now());
+        },
+      }), { patch, issues: gate.issues });
+    if (result.status !== 'ready') return;
+    await guard('step');
+    await baseline(revisionJob);
+    await guard('patch', revisionJob);
+    await stage('candidate', ['--patch', patchPath(revisionDir), '--candidate-n', String(target),
+      '--cumulative'], revisionJob);
+    const outcome = await snapshot(revisionJob);
+    Object.assign(row, outcome);
+    if (outcome.decision !== 'verified') return;
+    const draft = await publish(revisionJob);
+    row.sonar_history = [gate];
+    row.pr = draft.pr;
+    delete row.sonar;
+  }
   const onExit: ExitHandler = (exitCode, retry) => emit('tirion.exit', { exitCode, retry });
   onExit.beforeCall = async () => {
     await guard('tirion');
@@ -115,8 +182,10 @@ export function activities(driver: Driver, item: NightCase, row: Progress): Acti
   }));
   if (item.draft_pr && !round && !state.simulated) {
     steps.push(activity('draft', async () => {
-      if (row.decision === 'verified') row.pr = (await guard('publish')).pr;
+      if (!row.pr && row.decision === 'verified') row.pr = (await publish(job)).pr;
     }));
+    steps.push(activity('sonar', sonar, ''), activity('sonar-revision', revise, ''),
+      activity('sonar-final', sonar, ''));
   }
   return steps;
 }

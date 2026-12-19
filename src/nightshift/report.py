@@ -3,7 +3,6 @@
 import argparse
 import json
 import os
-import re
 from collections import Counter
 from datetime import datetime
 from html import escape
@@ -27,7 +26,6 @@ pre {padding: 1rem; overflow: auto; background: #8882; font-size: .9rem}
 a {color: #1460a4} @media (prefers-color-scheme: dark) {a {color: #8ed5ff}}
 strong {display: inline-block; margin-right: 1rem}
 </style></head><body><h1>Night Shift · Morning report</h1>"""
-_PR = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)')
 _ACTIONS = {
     'needs_human': 'Investigate', 'verified': 'Review before merging',
     'unproven': 'Review trial budget', 'rejected': 'Revise or discard',
@@ -61,22 +59,31 @@ def _status(data: dict) -> str:
     return escape(str(data['status']) + (f": {data['reason']}" if data.get('reason') else ''))
 
 
+def _draft(url: str, snapshot: dict) -> str:
+    coordinates = sonar.pr_coordinates(url)
+    if not coordinates:
+        return 'Invalid draft PR URL'
+    link = f'<a href="{escape(url)}">Draft PR #{coordinates[1]}</a>'
+    status = snapshot.get('status', 'UNAVAILABLE')
+    label = _status(snapshot.get('gate', {'status': status}))
+    issues = snapshot.get('issues', [])
+    if isinstance(issues, dict):  # Older run summaries
+        issues = issues.get('issues', [])
+    messages = '; '.join(escape(str(issue.get('message', 'No message'))) for issue in issues)
+    note = ' · Sonar not confirmed' if label.upper() not in {'OK', 'ERROR'} else ''
+    return f'{link} · Sonar gate: {label}{note} · Open issues: {messages or "None recorded"}'
+
+
 def _pr(case: dict) -> str:
     url = case.get('pr') or ''
-    match = _PR.fullmatch(url)
-    if not match:
+    previous = case.get('sonar_history', [])
+    drafts = [_draft(row['pr'], row) for row in previous]
+    if url:
+        drafts.append(_draft(url, case.get('sonar') or {}))
+    if not drafts:
         return 'No draft PR · Sonar not applicable'
-    snapshot = case.get('sonar')
-    link = f'<a href="{escape(url)}">Draft PR #{escape(match[1])}</a>'
-    if not snapshot:
-        return link + ' · Sonar unavailable'
-    gate, issues = snapshot['gate'], snapshot['issues']
-    if 'issues' in issues:
-        messages = [escape(str(item.get('message', 'No message'))) for item in issues['issues']]
-        details = '; '.join(messages) or 'None'
-    else:
-        details = _status(issues)
-    return f'{link} · Sonar gate: {_status(gate)} · Open issues: {details}'
+    drafts.append('Sonar revision: ' + ('attempted' if case.get('sonar_revisions') else 'not attempted'))
+    return '<br>'.join(drafts)
 
 
 def _decision(case: dict) -> str:
@@ -141,12 +148,9 @@ def generate(directory: Path) -> Path:
     summary = json.loads((directory / 'summary.json').read_text(encoding='utf-8'))
     events = (directory / 'events.jsonl').read_text(encoding='utf-8').splitlines()
     for case in summary['cases']:
-        match = _PR.fullmatch(case.get('pr') or '')
-        if match and 'sonar' not in case and (key := sonar.project_key()):
-            case['sonar'] = {
-                'gate': sonar.quality_gate(key, pull_request=match[1]),
-                'issues': sonar.open_issues(key, pull_request=match[1]),
-            }
+        url = case.get('pr') or ''
+        if not summary['simulated'] and 'sonar' not in case and sonar.key_for_pr_url(url):
+            case['sonar'] = sonar.inspect_pr(url)
     output = directory / 'morning-report.html'
     output.write_text(render(summary, [json.loads(line) for line in events]), encoding='utf-8')
     return output

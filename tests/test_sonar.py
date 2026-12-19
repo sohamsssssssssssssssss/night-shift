@@ -11,6 +11,26 @@ import pytest
 from nightshift import sonar
 
 
+@pytest.mark.parametrize(('url', 'key'), [
+    ('https://github.com/sam/click/pull/12', 'sam_click'),
+    ('https://github.com.evil/sam/click/pull/12', None),
+    ('https://github.com/sam/click/pull/12?x=1', None),
+    ('https://github.com/sam/click/issues/12', None),
+])
+def test_key_for_pr_url(url, key):
+    assert sonar.key_for_pr_url(url) == key
+
+
+def test_inspect_pr_filters_to_patch_files():
+    with (patch.object(sonar, 'quality_gate', return_value={'status': 'ERROR'}),
+          patch.object(sonar, 'open_issues', return_value={'issues': [
+              {'component': 'sam_click:tests/test_a.py', 'rule': 'python:S1', 'line': 3, 'message': 'a'},
+              {'component': 'sam_click:src/main.py', 'message': 'unrelated'},
+          ]})):
+        result = sonar.inspect_pr('https://github.com/sam/click/pull/12', ['tests/test_a.py'])
+    assert result['issues'] == [{'file': 'tests/test_a.py', 'rule': 'python:S1', 'line': 3, 'message': 'a'}]
+
+
 @pytest.fixture
 def urlopen():
     with patch("urllib.request.urlopen") as mock:

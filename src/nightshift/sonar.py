@@ -1,9 +1,11 @@
 """Anonymous, read-only SonarCloud lookups for the morning report."""
 
+import argparse
 import json
 import os
 import re
 import subprocess
+import sys
 import urllib.request
 from http.client import HTTPException
 from pathlib import Path
@@ -12,6 +14,20 @@ from urllib.parse import urlencode, urlsplit
 
 
 _API = "https://sonarcloud.io/api"
+_PR = re.compile(r"https://github\.com/([\w-]+)/([\w.-]+)/pull/([1-9][0-9]*)", re.ASCII)
+
+
+def pr_coordinates(url: str) -> tuple[str, str] | None:
+    match = _PR.fullmatch(url)
+    if match:
+        owner, repo, number = match.groups()
+        return f"{owner}_{repo}", number
+    return None
+
+
+def key_for_pr_url(url: str) -> str | None:
+    coordinates = pr_coordinates(url)
+    return coordinates[0] if coordinates else None
 
 
 def project_key() -> str | None:
@@ -94,3 +110,35 @@ def open_issues(project_key: str, pull_request: str | int | None = None) -> dict
     if isinstance(issues, list) and all(isinstance(issue, dict) for issue in issues):
         return data
     return _unavailable("Invalid SonarCloud issues")
+
+
+def inspect_pr(url: str, files: list[str] | None = None) -> dict:
+    coordinates = pr_coordinates(url)
+    if not coordinates:
+        return {'pr': url, 'status': 'UNAVAILABLE', 'issues': []}
+    key, number = coordinates
+    status = quality_gate(key, pull_request=number)['status'].upper()
+    issues = []
+    if status in {'OK', 'ERROR'}:
+        for issue in open_issues(key, pull_request=number).get('issues', []):
+            component = issue.get('component')
+            file = component.removeprefix(f'{key}:') if isinstance(component, str) else ''
+            if files is not None and file not in files:
+                continue
+            line = issue.get('line')
+            issues.append({'rule': str(issue.get('rule', '')), 'file': file,
+                           'line': line if isinstance(line, int) else None,
+                           'message': str(issue.get('message', ''))})
+    return {'pr': url, 'status': status, 'issues': issues}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('pr')
+    args = parser.parse_args()
+    files = json.load(sys.stdin)
+    print(json.dumps(inspect_pr(args.pr, files)))
+
+
+if __name__ == '__main__':
+    main()
