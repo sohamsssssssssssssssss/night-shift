@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
@@ -20,6 +20,7 @@ async function run(t: TestContext, scenario: string) {
   const { stdout } = await execute(process.execPath, [cli, 'run', '--job', job, '--repo', demo,
     '--test', target, '--image', 'img', '--baseline-n', '2', '--candidate-n', '59'], { env });
   const record = JSON.parse(readFileSync(join(engineer, 'engineer.json'), 'utf8'));
+  assert.ok(!readdirSync(engineer).some(name => name.startsWith('tirion-state-')));
   const calls = readFileSync(join(engineer, 'work/.pytest_cache/calls'), 'utf8').length;
   const history = readFileSync(join(dir, 'checkpoints.jsonl'), 'utf8').trim().split('\n');
   return { outcome: JSON.parse(stdout), record, calls, dir, job, engineer, history };
