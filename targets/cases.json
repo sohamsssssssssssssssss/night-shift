@@ -1,0 +1,38 @@
+[
+  {
+    "id": "click-parallel-pager",
+    "repo": "click",
+    "upstream_url": "https://github.com/pallets/click",
+    "parent_sha": "04ef3a6f473deb2499721a8d11f92a7d2c0912f2",
+    "fix_sha": "b1bc8c9c1d531c6e95576d61637796fc3a5fd462",
+    "test_id": "tests/test_utils.py::test_echo_via_pager",
+    "image": "ns-click-04ef3a6f473d",
+    "baseline_fail_rate_40": 1.0,
+    "fix_fail_rate_40": 0.0,
+    "category": "shared temporary file"
+  },
+  {
+    "id": "anyio-worker-thread-pooling",
+    "repo": "anyio",
+    "upstream_url": "https://github.com/agronholm/anyio",
+    "parent_sha": "5169f1d1d3812cd63109fb5be7a661b6f0f42cf2",
+    "fix_sha": "35858dcd08d2522fee3f84b213d55d902ebbc2ff",
+    "test_id": "tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling",
+    "image": "ns-anyio-5169f1d1d381",
+    "baseline_fail_rate_40": 0.05,
+    "fix_fail_rate_40": 0.0,
+    "category": "thread shutdown timing"
+  },
+  {
+    "id": "trio-scheduler-order",
+    "repo": "trio",
+    "upstream_url": "https://github.com/python-trio/trio",
+    "parent_sha": "475a84618e00c72bc49ea8ba96d8a4f159215c4a",
+    "fix_sha": "c8128f3c2f07c71ad2e5add401a3f6efb64a0a23",
+    "test_id": "trio/tests/test_scheduler_determinism.py::test_the_trio_scheduler_is_not_deterministic",
+    "image": "ns-trio-475a84618e00",
+    "baseline_fail_rate_40": 0.05,
+    "fix_fail_rate_40": 0.0,
+    "category": "scheduler ordering"
+  }
+]

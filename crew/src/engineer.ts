@@ -33,7 +33,7 @@ function tirionCommand() {
   throw new Error('Tirion executable not found on PATH');
 }
 
-function prompt(test: string, baseline: JsonObject) {
+export function buildEngineerPrompt(test: string, baseline: JsonObject) {
   const { passed, failed, errored, skipped_existing, total, failure_tail: tail } = baseline;
   const summary = { passed, failed, errored, skipped_existing, total };
   return [
@@ -175,7 +175,7 @@ async function generate(input: CaseInput, dir: string, baseline: JsonObject, onE
   }
   const before = await files(input.repo);
   await copy(input.repo, work, before.keys());
-  const result = await supervise(work, prompt(input.test, baseline), onExit);
+  const result = await supervise(work, buildEngineerPrompt(input.test, baseline), onExit);
   const tirion = decode(result);
   let reason = failure(result, tirion);
   const after = reason ? before : await files(work);
