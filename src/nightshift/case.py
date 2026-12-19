@@ -304,11 +304,13 @@ def main(argv: list[str] | None = None, *, executor: Executor | None = None) -> 
             command.add_argument("--candidate-n", type=int, required=True)
     args = parser.parse_args(argv)
     try:
+        if args.db != ":memory:" and not args.db.startswith("file:") and "?" not in args.db:
+            Path(args.db).expanduser().parent.mkdir(parents=True, exist_ok=True)
         db_path = resolve_ledger_path(args.db)
         if db_path == ":memory:":
             raise ValueError("case commands require an on-disk ledger")
         args.db = Path(db_path)
-    except ValueError as exc:
+    except (ValueError, OSError, RuntimeError) as exc:
         parser.error(f"--db: {exc}")
     if executor is None and os.environ.get("NIGHTSHIFT_FAKE_EXECUTOR") == "1":
         executor = FakeExecutor()
