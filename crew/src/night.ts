@@ -2,11 +2,10 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeF
 import { basename, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
-import { activities, report, snapshot, type Driver, type Progress, type State } from './night-case.ts';
+import { activities, report, summarizeCase, type Driver, type Progress, type State } from './night-case.ts';
 import { checkPlan } from './night-plan.ts';
 import { openWorker } from './night-worker.ts';
-import { sonarOverride } from './sonar-loop.ts';
-import { allocate, encode, evidence } from './run-log.ts';
+import { allocate, encode } from './run-log.ts';
 import { outputRoot, root } from './workflow.ts';
 
 const args = parseArgs({ options: {
@@ -68,18 +67,7 @@ function configure(simulated: boolean) {
 async function summary(state: State) {
   const cases = [];
   for (const [i, row] of state.cases.entries()) {
-    const gate = row.sonar ?? (row.pr ? { pr: row.pr, status: 'UNAVAILABLE' as const, issues: [] } : undefined);
-    const item = { ...row, sonar: gate, test: state.plan.cases[i].test_id };
-    const job = row.revision_job && existsSync(join(outputRoot, 'state/crew', row.revision_job, 'ledger.sqlite3'))
-      ? row.revision_job : row.job;
-    const db = join(outputRoot, 'state/crew', job, 'ledger.sqlite3');
-    if (!existsSync(db)) {
-      cases.push(item);
-      continue;
-    }
-    const data = evidence(job);
-    const final = data.candidate ? await snapshot(job) : {};
-    cases.push({ ...item, ...(data.baseline ? data : {}), ...final, ...sonarOverride(gate) });
+    cases.push(await summarizeCase(row, state.plan.cases[i].test_id));
   }
   return { cases, simulated: state.simulated, start: state.start, end: timestamp(), calls: state.calls };
 }

@@ -18,6 +18,11 @@ DEMO = ROOT / 'samples/flaky-demo'
 IMAGE = os.environ.get('NIGHTSHIFT_TEST_IMAGE', 'nightshift-pytest:local')
 
 
+def test_real_plan_allows_time_for_sonar_revision():
+    plan = json.loads((ROOT / 'night-plan-real.json').read_text())
+    assert plan['limits']['per_case_timeout_min'] >= 45
+
+
 def stage(path, name, *args, simulated=True, deadline=None):
     env = dict(os.environ, NIGHTSHIFT_LOCK=str(path / 'night.lock'), PYTHONPATH=str(ROOT / 'src'),
                NIGHTSHIFT_DEADLINE_MS=str(int(time.time() * 1000 + 120000) if deadline is None else deadline))

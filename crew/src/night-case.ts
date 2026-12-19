@@ -6,19 +6,23 @@ import { engineer, patchPath, SAFE_PATH, type ExitHandler } from './engineer.ts'
 import { inputFor, type NightCase, type Plan } from './night-plan.ts';
 import type { Activity } from './night-worker.ts';
 import { jobDirectory, root } from './workflow.ts';
-import { pollGate, shouldRevise, type SonarFetcher, type SonarGate } from './sonar-loop.ts';
+import { pollGate, shouldRevise, sonarOverride, type SonarFetcher, type SonarGate } from './sonar-loop.ts';
+import { evidence } from './run-log.ts';
 
 export type Progress = {
   job: string; round: number; restart?: number; deadline?: number; decision?: string; reasons?: string[];
   total: number; pr?: string; blocked?: boolean; upper?: number;
   sonar?: SonarGate; sonar_history?: SonarGate[]; sonar_revisions?: number; sonar_until?: number;
   revision_job?: string;
+  revision_outcome?: { decision: string; reasons: string[]; total: number; upper: number | null };
 };
 export type State = { plan: Plan; simulated: boolean; start: string; calls: number; cases: Progress[] };
 export type Driver = {
   state: State; save: () => void; stopping: () => boolean;
   emit: (event: string, data?: object) => void; step: string; job: string;
 };
+
+class EnvelopeRefusal extends Error {}
 
 const execute = promisify(execFile);
 const local = join(root, '.venv/bin/python');
@@ -31,6 +35,16 @@ export async function snapshot(job: string) {
   const options = { cwd: root, env: { ...env(), NIGHTSHIFT_LOCK: join(dir, 'stage.lock') } };
   const argv = ['-m', 'nightshift.night_stage', 'snapshot', join(dir, 'ledger.sqlite3'), job];
   return JSON.parse((await execute(python, argv, options)).stdout);
+}
+
+export async function summarizeCase(row: Progress, test: string) {
+  const gate = row.sonar ?? (row.pr ? { pr: row.pr, status: 'UNAVAILABLE' as const, issues: [] } : undefined);
+  const item = { ...row, sonar: gate, test };
+  const job = row.sonar_history?.length && row.revision_job ? row.revision_job : row.job;
+  if (!existsSync(join(jobDirectory(job), 'ledger.sqlite3'))) return { ...item, ...sonarOverride(gate) };
+  const data = evidence(job);
+  const final = data.candidate ? await snapshot(job) : {};
+  return { ...item, ...(data.baseline ? data : {}), ...final, ...sonarOverride(gate) };
 }
 
 export async function report(dir: string) {
@@ -70,7 +84,7 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
     if (!response.ok || Date.now() >= deadline) {
       const reason = response.reason ?? 'deadline';
       emit('ENVELOPE_BLOCK', { action, reason });
-      throw new Error(reason);
+      throw new EnvelopeRefusal(reason);
     }
     return response;
   }
@@ -140,13 +154,21 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
     if (result.status !== 'ready') return;
     await guard('step');
     await baseline(revisionJob);
-    await guard('patch', revisionJob);
+    try {
+      await guard('patch', revisionJob);
+    } catch (error) {
+      if (!(error instanceof EnvelopeRefusal) || Date.now() >= deadline || driver.stopping()) throw error;
+      row.revision_outcome = { decision: 'rejected', reasons: [error.message], total: 0, upper: null };
+      return;
+    }
     await stage('candidate', ['--patch', patchPath(revisionDir), '--candidate-n', String(target),
       '--cumulative'], revisionJob);
     const outcome = await snapshot(revisionJob);
-    Object.assign(row, outcome);
+    row.revision_outcome = outcome;
     if (outcome.decision !== 'verified') return;
+    save();
     const draft = await publish(revisionJob);
+    Object.assign(row, outcome);
     row.sonar_history = [gate];
     row.pr = draft.pr;
     delete row.sonar;

@@ -43,6 +43,6 @@
   "limits": {
     "max_hours": 6.25,
     "max_tirion_calls": 6,
-    "per_case_timeout_min": 20
+    "per_case_timeout_min": 60
   }
 }

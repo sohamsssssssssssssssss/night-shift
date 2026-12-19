@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { after } from 'node:test';
@@ -11,7 +11,7 @@ after(() => rmSync(root, { recursive: true, force: true }));
 process.env.NIGHTSHIFT_OUTPUT_ROOT = root;
 process.env.NIGHTSHIFT_FAKE_EXECUTOR = '1';
 process.env.NIGHTSHIFT_FAKE_TIRION = resolve('test/fake-tirion.mjs');
-const { activities, snapshot } = await import('../src/night-case.ts');
+const { activities, report, snapshot, summarizeCase } = await import('../src/night-case.ts');
 const pr = (number: number) => `https://github.com/sam/click/pull/${number}`;
 
 function fixture(id: string, calls: number, fails: boolean) {
@@ -70,6 +70,32 @@ for (const [id, calls, failed] of [['good', 2, false], ['revise', 2, true], ['bu
       { decision: 'needs_human', reasons: ['Sonar gate failed on draft PR #1'] } : {});
   });
 }
+
+test('a rejected revision keeps the original draft, trials and diff in the report', async () => {
+  const f = fixture('rejectrevision', 2, true);
+  for (const step of f.steps(f.state)) await step.run();
+  assert.deepEqual(f.drafts, ['rejectrevision']);
+  assert.equal(f.row.pr, pr(1));
+  assert.equal(f.row.decision, 'verified');
+  assert.equal(f.row.total, 59);
+  assert.equal(f.row.revision_outcome?.decision, 'rejected');
+  const evidence = await summarizeCase(f.row, f.state.plan.cases[0].test_id);
+  assert.equal(evidence.decision, 'needs_human');
+  assert.equal(evidence.total, 59);
+  assert.equal(evidence.upper, f.row.upper);
+  assert.deepEqual(evidence.reasons, ['Sonar gate failed on draft PR #1']);
+  const dir = mkdtempSync(join(root, 'report-'));
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify({ start: f.state.start, end: new Date().toISOString(),
+    simulated: false, cases: [evidence] }));
+  writeFileSync(join(dir, 'events.jsonl'), '');
+  await report(dir);
+  const html = readFileSync(join(dir, 'morning-report.html'), 'utf8');
+  assert.match(html, /NEEDS_HUMAN.*Sonar gate failed on draft PR #1/);
+  assert.match(html, /59 trials · 59 passed/);
+  assert.match(html, /Draft PR #1<\/a> · Sonar gate: ERROR/);
+  assert.match(html, /Sonar revision: attempted · REJECTED/);
+  assert.doesNotMatch(html, /invalid revision/);
+});
 
 test('resume mid-poll keeps the draft, polling deadline and attempt budget', async () => {
   const f = fixture('resume', 1, false);

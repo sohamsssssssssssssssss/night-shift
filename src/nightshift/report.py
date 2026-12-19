@@ -82,7 +82,13 @@ def _pr(case: dict) -> str:
         drafts.append(_draft(url, case.get('sonar') or {}))
     if not drafts:
         return 'No draft PR · Sonar not applicable'
-    drafts.append('Sonar revision: ' + ('attempted' if case.get('sonar_revisions') else 'not attempted'))
+    revision = case.get('revision_outcome') or {}
+    details = 'attempted' if case.get('sonar_revisions') else 'not attempted'
+    if revision.get('decision'):
+        details += ' · ' + escape(revision['decision'].upper())
+        if revision.get('reasons'):
+            details += ' · ' + escape('; '.join(revision['reasons']))
+    drafts.append('Sonar revision: ' + details)
     return '<br>'.join(drafts)
 
 
@@ -149,8 +155,16 @@ def generate(directory: Path) -> Path:
     events = (directory / 'events.jsonl').read_text(encoding='utf-8').splitlines()
     for case in summary['cases']:
         url = case.get('pr') or ''
-        if not summary['simulated'] and 'sonar' not in case and sonar.key_for_pr_url(url):
-            case['sonar'] = sonar.inspect_pr(url)
+        recorded = case.get('sonar')
+        coordinates = sonar.pr_coordinates(url)
+        if summary['simulated'] or not coordinates or (recorded and recorded.get('status') != 'UNAVAILABLE'):
+            continue
+        live = sonar.inspect_pr(url)
+        if live.get('status') in {'OK', 'ERROR'}:
+            case['sonar'] = live
+        if live.get('status') == 'ERROR':
+            case['decision'] = 'needs_human'
+            case['reasons'] = [f'Sonar gate failed on draft PR #{coordinates[1]}']
     output = directory / 'morning-report.html'
     output.write_text(render(summary, [json.loads(line) for line in events]), encoding='utf-8')
     return output

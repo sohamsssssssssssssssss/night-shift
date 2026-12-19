@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from nightshift.report import generate, render
 from nightshift.stats import cp_interval
 
@@ -64,6 +66,35 @@ def test_generate_pr_report(tmp_path):
     issues.assert_called_once_with('team_project', pull_request='12')
     html = out.read_text()
     assert 'Draft PR #12' in html and 'Sonar gate: OK' in html and 'a &lt; b' in html
+
+
+@pytest.mark.parametrize(('simulated', 'recorded', 'live', 'expect_lookup', 'decision'), [
+    (False, 'UNAVAILABLE', 'ERROR', True, 'NEEDS_HUMAN'),
+    (False, 'UNAVAILABLE', 'OK', True, 'VERIFIED'),
+    (False, 'UNAVAILABLE', 'UNAVAILABLE', True, 'VERIFIED'),
+    (False, 'OK', 'ERROR', False, 'VERIFIED'),
+    (True, 'UNAVAILABLE', 'ERROR', False, 'VERIFIED'),
+])
+def test_generate_fallback_for_unavailable_gate(tmp_path, simulated, recorded, live,
+                                                expect_lookup, decision):
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    summary['simulated'] = simulated
+    url = 'https://github.com/team/project/pull/12'
+    summary['cases'][0].update(pr=url, sonar={'pr': url, 'status': recorded, 'issues': []},
+                               sonar_history=[{'pr': 'https://github.com/team/project/pull/11',
+                                               'status': 'ERROR', 'issues': []}])
+    (tmp_path / 'summary.json').write_text(json.dumps(summary))
+    (tmp_path / 'events.jsonl').write_text('')
+    inspect = patch('nightshift.sonar.inspect_pr', return_value={'pr': url, 'status': live, 'issues': []})
+    with inspect as lookup:
+        html = generate(tmp_path).read_text()
+    if expect_lookup:
+        lookup.assert_called_once_with(url)
+    else:
+        lookup.assert_not_called()
+    assert f'{decision} 1' in html
+    assert ('Sonar gate failed on draft PR #12' in html) == (decision == 'NEEDS_HUMAN')
+    assert f'Draft PR #12</a> · Sonar gate: {live if expect_lookup else recorded}' in html
 
 
 def test_render_sonar_revision():
