@@ -5,7 +5,7 @@ import shutil
 import sqlite3
 import subprocess
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -49,10 +49,15 @@ class TrialSpec:
     timeout_s: int = 120
     memory: str = "2g"
     cpus: str = "2"
+    hashseed: int | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in ("baseline", "candidate"):
             raise ValueError("kind must be baseline or candidate")
+        if self.hashseed is not None and (
+            type(self.hashseed) is not int or not 0 <= self.hashseed < 2**32
+        ):
+            raise ValueError("hashseed must be an unsigned 32-bit integer")
         if self.n < 0:
             raise ValueError("n must be nonnegative")
         if self.image.startswith("-") or not _IMAGE_REF.fullmatch(self.image):
@@ -131,6 +136,7 @@ class DockerExecutor:
             "--memory", spec.memory, "--cpus", spec.cpus,
             "--read-only", "--tmpfs", "/scratch:rw,noexec,nosuid,size=256m",
             "-e", "TMPDIR=/scratch", "-e", "PYTHONDONTWRITEBYTECODE=1",
+            *(["-e", f"PYTHONHASHSEED={spec.hashseed}"] if spec.hashseed is not None else []),
             "-v", f"{spec.repo_dir}:/work:ro", "-w", "/work",
             spec.image, "python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
             "--", spec.test_id,
@@ -160,7 +166,8 @@ def _outcome(result: ExecResult) -> str:
 
 
 def run_trials(
-    ledger: sqlite3.Connection, job_id: int, spec: TrialSpec, executor: Executor | None = None
+    ledger: sqlite3.Connection, job_id: int, spec: TrialSpec, executor: Executor | None = None,
+    *, hashseed_random: bool = False,
 ) -> TrialSummary:
     counts: Counter[str] = Counter()
     skipped = 0
@@ -172,10 +179,10 @@ def run_trials(
         if row is not None:
             skipped += 1
         else:
-            if executor is None:
-                executor = DockerExecutor(spec)
+            trial = replace(spec, hashseed=i) if hashseed_random else spec
+            worker = executor if executor is not None else DockerExecutor(trial)
             started = datetime.now(timezone.utc).isoformat()
-            outcome = _outcome(executor.run(DockerExecutor.argv(spec), spec.timeout_s))
+            outcome = _outcome(worker.run(DockerExecutor.argv(trial), trial.timeout_s))
             row = record_attempt(
                 ledger, job_id, spec.kind, int(outcome == "passed"), int(outcome == "failed"),
                 outcome, key, started_at=started,
