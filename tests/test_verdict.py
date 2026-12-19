@@ -26,11 +26,24 @@ def test_error_limit_precedes_failures() -> None:
     )
 
 
+@pytest.mark.parametrize("confidence", [0, 1, -0.1, 1.1, float("nan")])
+def test_invalid_policy_confidence(confidence: float) -> None:
+    with pytest.raises(ValueError, match="confidence"):
+        Policy(confidence=confidence)
+
+
+def test_no_candidate_trials_after_reproduction() -> None:
+    empty = TrialSummary(0, 0, 0, 0, 0)
+    assert decide(OK, CLEAN, empty).decision == Decision.NEEDS_HUMAN
+    assert decide(OK, BASELINE, empty) == Outcome(
+        Decision.UNPROVEN, ("no candidate trials",), 59
+    )
+
+
 def test_only_passes_count() -> None:
-    for candidate in (TrialSummary(0, 0, 0, 0, 0), TrialSummary(58, 0, 1, 0, 59)):
-        outcome = decide(OK, BASELINE, candidate)
-        assert outcome.decision == Decision.UNPROVEN
-        assert outcome.trials_needed == 59
+    outcome = decide(OK, BASELINE, TrialSummary(58, 0, 1, 0, 59))
+    assert outcome.decision == Decision.UNPROVEN
+    assert outcome.trials_needed == 59
     assert decide(OK, BASELINE, CLEAN) == Outcome(Decision.VERIFIED)
 
 

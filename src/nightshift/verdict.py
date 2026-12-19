@@ -24,7 +24,7 @@ class Policy:
     def __post_init__(self) -> None:
         if not 0 < self.max_rate <= 1:
             raise ValueError("max_rate must be in (0, 1]")
-        if not 0 < self.confidence < 1:
+        if not (self.confidence > 0 and self.confidence < 1):
             raise ValueError("confidence must be in (0, 1)")
         if not 0 <= self.max_error_rate <= 1:
             raise ValueError("max_error_rate must be in [0, 1]")
@@ -56,11 +56,13 @@ def decide(
 ) -> Outcome:
     if not validation.ok:
         return Outcome(Decision.REJECTED, tuple(reason.code for reason in validation.reasons))
-    if not baseline.failed:
+    if baseline.failed == 0:
         return Outcome(Decision.NEEDS_HUMAN, ("flake not reproduced",))
-    if candidate.total and candidate.errored / candidate.total > policy.max_error_rate:
+    if candidate.total == 0:
+        return Outcome(Decision.UNPROVEN, ("no candidate trials",), _minimum_passes(policy))
+    if candidate.errored / candidate.total > policy.max_error_rate:
         return Outcome(Decision.UNPROVEN, ("too many errored trials",))
-    if candidate.failed:
+    if candidate.failed > 0:
         return Outcome(Decision.REJECTED, ("still fails after fix",))
     if candidate.passed and is_proven_fixed(0, candidate.passed, policy.max_rate, policy.confidence):
         return Outcome(Decision.VERIFIED)
