@@ -1,5 +1,6 @@
 """Run isolated pytest trials and checkpoint each completed result."""
 
+import os
 import re
 import shutil
 import sqlite3
@@ -15,6 +16,7 @@ from uuid import uuid4
 from nightshift.ledger import record_attempt
 
 
+_SAFE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 _IMAGE_COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
 _IMAGE_REF = re.compile(
     rf"(?:[a-z0-9]+(?:[.-][a-z0-9]+)*(?::[0-9]+)?/)?"
@@ -97,7 +99,8 @@ class Executor(Protocol):
 def _quiet(argv: list[str]) -> bool:
     try:
         result = subprocess.run(
-            argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10
+            argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+            env={**os.environ, "PATH": _SAFE_PATH},
         )
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -107,6 +110,9 @@ def _quiet(argv: list[str]) -> bool:
 @lru_cache(maxsize=1)
 def _docker_binary() -> str:
     binary = shutil.which("docker")
+    if binary is None and os.environ.get("PATH") == _SAFE_PATH:
+        # Docker Desktop is outside the fixed child PATH on macOS.
+        binary = shutil.which("/Applications/Docker.app/Contents/Resources/bin/docker")
     if binary is None:
         raise FileNotFoundError("Docker executable not found on PATH")
     return str(Path(binary).resolve(strict=True))
@@ -149,7 +155,9 @@ class DockerExecutor:
         name = f"nightshift-{uuid4().hex}"
         command = [self._binary, "run", "--name", name, *expected[2:]]
         try:
-            result = subprocess.run(command, capture_output=True, timeout=timeout_s)
+            result = subprocess.run(
+                command, capture_output=True, timeout=timeout_s, env={**os.environ, "PATH": _SAFE_PATH}
+            )
         except subprocess.TimeoutExpired as exc:
             # subprocess.run kills the client, not the daemon's container.
             _quiet([self._binary, "kill", "--", name])

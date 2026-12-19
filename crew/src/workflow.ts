@@ -1,4 +1,4 @@
-import { engineerTool, patchPath } from './engineer.ts';
+import { engineerTool, patchPath, SAFE_PATH } from './engineer.ts';
 import { execFile } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -52,7 +52,7 @@ async function python(input: CaseInput, stage: string, args: string[], trials = 
   const local = join(root, '.venv', 'bin', 'python');
   const argv = ['-m', 'nightshift.case', stage, '--db', db, '--job', input.job, ...args];
   const { stdout } = await execute(existsSync(local) ? local : 'python3', argv, {
-    cwd: root, env: { ...process.env, PYTHONPATH: join(root, 'src') },
+    cwd: root, env: { ...process.env, PATH: SAFE_PATH, PYTHONPATH: join(root, 'src') },
     timeout: Math.min(2_147_483_647, 60_000 + trials * 135_000),
   });
   const result: unknown = JSON.parse(stdout);
