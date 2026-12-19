@@ -1,0 +1,8 @@
+{
+  "cases": [{
+    "id": "hash", "repo_path": "samples/flaky-demo", "test_id": "tests/test_hash.py",
+    "image": "nightshift-pytest:local", "baseline_trials": 12,
+    "max_candidate_trials": 5000, "draft_pr": null
+  }],
+  "limits": {"max_hours": 0.17, "max_tirion_calls": 2, "per_case_timeout_min": 12}
+}

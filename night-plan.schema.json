@@ -1,0 +1,38 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["cases", "limits"],
+  "properties": {
+    "cases": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "repo_path", "test_id", "image", "baseline_trials", "max_candidate_trials", "draft_pr"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$"},
+          "repo_path": {"type": "string", "minLength": 1},
+          "test_id": {"type": "string", "minLength": 1},
+          "image": {"type": "string", "minLength": 1},
+          "baseline_trials": {"type": "integer", "minimum": 1, "maximum": 4294967296},
+          "max_candidate_trials": {"type": "integer", "minimum": 1, "maximum": 4294967296},
+          "draft_pr": {
+            "type": ["object", "null"], "additionalProperties": false,
+            "required": ["fork_owner", "fork_repo", "base"],
+            "properties": {
+              "fork_owner": {"type": "string", "const": "sohamsssssssssssssssss"},
+              "fork_repo": {"type": "string", "minLength": 1},
+              "base": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "object", "additionalProperties": false,
+      "required": ["max_hours", "max_tirion_calls", "per_case_timeout_min"],
+      "properties": {
+        "max_hours": {"type": "number", "exclusiveMinimum": 0},
+        "max_tirion_calls": {"type": "integer", "minimum": 0},
+        "per_case_timeout_min": {"type": "number", "exclusiveMinimum": 0}
+      }
+    }
+  }
+}

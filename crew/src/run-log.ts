@@ -16,11 +16,11 @@ export function scrub(text: string) {
   }).join('\n');
 }
 
-function encode(value: unknown) {
+export function encode(value: unknown) {
   return JSON.stringify(value, (_, item) => typeof item === 'string' ? scrub(item) : item) + '\n';
 }
 
-async function allocate(root: string) {
+export async function allocate(root: string) {
   mkdirSync(root, { recursive: true });
   for (;;) {
     const id = new Date().toISOString().slice(0, 19).replaceAll(/[-:]/g, '').replace('T', '-');
@@ -34,14 +34,14 @@ async function allocate(root: string) {
   }
 }
 
-function evidence(job: string) {
+export function evidence(job: string) {
   const db = new DatabaseSync(join(jobDirectory(job), 'ledger.sqlite3'), { readOnly: true });
   try {
     const row = db.prepare('SELECT baseline, candidate FROM stages WHERE name = ?').get(job);
     if (!row) throw new Error('Missing case evidence');
     const candidate = JSON.parse(String(row.candidate));
     return { baseline: JSON.parse(String(row.baseline)), candidate: candidate?.summary,
-      validation: candidate?.validation, diff: candidate?.diff };
+      validation: candidate?.validation, diff: candidate?.diff, upper: candidate?.upper };
   } finally {
     db.close();
   }
