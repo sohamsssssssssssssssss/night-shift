@@ -69,6 +69,14 @@ def test_cli_case(
     assert not any(path.is_dir() for path in db.parent.iterdir())
 
 
+def test_cli_case_creates_missing_ledger_parent(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = tmp_path / "state" / "demo" / "ledger.sqlite3"
+    assert not db.parent.exists()
+    main(_args(db, "sort"), executor=FakeExecutor(db.parent, 1, *([0] * 60)))
+    assert json.loads(capsys.readouterr().out)["decision"] == "verified"
+    assert db.is_file()
+
+
 def test_resume_interrupted_candidate(tmp_path: Path) -> None:
     db = tmp_path / "case.sqlite3"
     args = _args(db, "sort")
