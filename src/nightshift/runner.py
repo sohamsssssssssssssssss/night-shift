@@ -5,6 +5,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import time
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -190,7 +191,13 @@ def run_trials(
             trial = replace(spec, hashseed=i) if hashseed_random else spec
             worker = executor if executor is not None else DockerExecutor(trial)
             started = datetime.now(timezone.utc).isoformat()
-            result = worker.run(DockerExecutor.argv(trial), trial.timeout_s)
+            timeout = trial.timeout_s
+            if deadline := os.environ.get('NIGHTSHIFT_DEADLINE_MS'):
+                remaining = int(deadline) - time.time_ns() // 1_000_000
+                if remaining <= 0:
+                    raise TimeoutError('Night deadline reached')
+                timeout = min(timeout, (remaining + 999) // 1000)
+            result = worker.run(DockerExecutor.argv(trial), timeout)
             outcome = _outcome(result)
             row = record_attempt(
                 ledger, job_id, spec.kind, int(outcome == "passed"), int(outcome == "failed"),

@@ -1,0 +1,161 @@
+import json
+import subprocess
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from nightshift import envelope
+from nightshift.case import _digest, _patch
+from nightshift.ledger import create_job, open_ledger, set_status
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: pytest.fail("unexpected command"))
+
+
+@pytest.fixture
+def request_data(tmp_path, monkeypatch):
+    directory = tmp_path / 'job-1'
+    monkeypatch.setenv('NIGHTSHIFT_JOB_DIR', str(directory))
+    repo, patch = tmp_path / 'repo', directory / 'engineer/patch'
+    repo.mkdir()
+    patch.mkdir(parents=True)
+    (repo / "test_x.py").write_text("def test_x(): assert x")
+    (patch / "test_x.py").write_text("def test_x(): assert sorted(x)")
+    db = open_ledger(directory / 'ledger.sqlite3')
+    job = create_job(db, str(repo), 'test_x.py')
+    set_status(db, job, 'verified')
+    with db:
+        db.execute('CREATE TABLE stages(job, name, config, baseline, patch_key, candidate)')
+        config = json.dumps([str(repo), 'test_x.py', 'image', 2, True, 'digest', False])
+        db.execute('INSERT INTO stages VALUES (?, ?, ?, NULL, ?, NULL)',
+                   (job, 'job-1', config, _digest([_patch(patch), 'cumulative'])))
+    db.close()
+    return dict(action="publish", deadline=time.time() * 1000 + 60000, calls=1, max_calls=1,
+                job="job-1",
+                draft_pr=dict(fork_owner=envelope.OWNER, fork_repo="demo", base="main"))
+
+
+def blocked(data, reason):
+    result = envelope.check(data)
+    assert not result["ok"] and reason in result["reason"]
+
+
+def test_limits(request_data):
+    assert envelope.check(dict(request_data, action="step"))["ok"]
+    assert envelope.check(dict(request_data, action="tirion", calls=0))["ok"]
+    blocked(dict(request_data, action="tirion"), "max_tirion_calls")
+    blocked(dict(request_data, action="step", deadline=0), "max_hours")
+    blocked(dict(request_data, action="merge"), "unknown")
+
+
+@pytest.mark.parametrize("name,reason", [
+    ("app.py", "NON_TEST_FILE"), ("validator.py", "protected"),
+    ("verdict.py", "protected"), ("test_x.py", "TEST_REMOVED"),
+])
+def test_bad_replacements(request_data, tmp_path, name, reason):
+    (tmp_path / 'job-1/engineer/patch' / name).write_text("x = 42")
+    blocked(request_data, reason)
+
+
+def test_symlink(request_data, tmp_path):
+    request_data["action"] = "patch"
+    assert envelope.check(request_data) == {"ok": True}
+    (tmp_path / "repo/test_y.py").symlink_to(tmp_path / "other")
+    (tmp_path / 'job-1/engineer/patch/test_y.py').write_text("x = 1")
+    blocked(request_data, "unsafe path")
+
+
+@pytest.mark.parametrize("command", [
+    ("git", "merge", "main"), ("gh", "pr", "merge", "1"),
+    ("git", "push", "origin", "HEAD"), ("gh", "pr", "create"),
+])
+def test_no_unrestricted_commands(command, tmp_path):
+    with pytest.raises(ValueError, match="command"):
+        envelope._git(command, 1, tmp_path)
+
+
+@pytest.fixture
+def github(request_data, monkeypatch, tmp_path):
+    name = envelope.OWNER + "/demo"
+    base = {"sha": "head", "commit": {"tree": {"sha": "original"}}}
+    responses = {"": {"full_name": name, "fork": True}, "/branches/main": {"commit": base},
+                 "/pulls?": [], "/git/matching-refs/": [], "/git/trees": {"sha": "tree"},
+                 "/git/commits": {"sha": "commit"}, "/git/refs": {}, "/pulls": {"html_url": "url"},
+                 "/git/commits/commit": {"tree": {"sha": "tree"}, "parents": [{"sha": "head"}]}}
+    writes = []
+
+    def fake(command, **kwargs):
+        if command[0] == "git":
+            outputs = {envelope._ROOT: str(tmp_path / 'repo'), envelope._HEAD: "head", envelope._STATUS: ""}
+            return SimpleNamespace(stdout=outputs[command])
+        assert command[:4] == ("gh", "api", "--hostname", "github.com")
+        route = command[4].removeprefix("repos/" + name)
+        if kwargs["input"]:
+            writes.append((route, json.loads(kwargs["input"])))
+        prefix = next((p for p in ("/pulls?", "/git/matching-refs/") if route.startswith(p)), route)
+        return SimpleNamespace(stdout=json.dumps(responses[prefix]))
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    return responses, writes
+
+
+def test_publication_binds_verified_patch(request_data, tmp_path):
+    request_data.update(repo='/', patch='/')
+    assert envelope.check(dict(request_data, action='patch'))['ok']
+    (tmp_path / 'job-1/engineer/patch/test_x.py').write_text('def test_x(): assert sorted(x) == [1]')
+    blocked(request_data, 'verified real patch')
+    blocked(dict(request_data, job='another'), 'job mismatch')
+
+
+def test_wrong_fork(request_data, github):
+    responses, writes = github
+    responses[""]["fork"] = False
+    blocked(request_data, "approved GitHub fork")
+    responses[""] = {"full_name": "elsewhere/demo", "fork": True}
+    blocked(request_data, "approved GitHub fork")
+    request_data["draft_pr"]["fork_owner"] = "elsewhere"
+    blocked(request_data, "owner")
+    assert not writes
+
+
+def test_no_non_draft_or_merge(request_data, github):
+    fork = envelope._Fork(request_data["draft_pr"], request_data["deadline"])
+    with pytest.raises(ValueError, match="draft"):
+        fork.api("/pulls", base="main", draft=False)
+    with pytest.raises(ValueError, match="forbidden"):
+        fork.api("/pulls/1/merge", merge_method="squash")
+    assert not github[1]
+
+
+def test_wrong_base(request_data, github):
+    responses, writes = github
+    responses["/branches/main"]["commit"]["sha"] = "different"
+    blocked(request_data, "local HEAD")
+    assert not writes
+
+
+def test_rechecks_deadline_before_writes(request_data, github, monkeypatch):
+    clock = iter([0] * 7 + [request_data["deadline"] / 1000])
+    monkeypatch.setattr(time, "time", lambda: next(clock))
+    blocked(request_data, "max_hours")
+    assert not github[1]
+
+
+def test_resume_branch_and_draft(request_data, github):
+    responses, writes = github
+    expected = {"ok": True, "pr": "url"}
+    assert envelope.check(request_data) == expected
+    assert [route for route, _ in writes] == ["/git/trees", "/git/commits", "/git/refs", "/pulls"]
+    pr = writes[-1][1]
+    assert pr["draft"] is True and pr["base"] == "main"
+    responses["/git/matching-refs/"] = [{"ref": "refs/heads/" + pr["head"], "object": {"sha": "commit"}}]
+    writes.clear()
+    assert envelope.check(request_data) == expected
+    assert [route for route, _ in writes] == ["/git/trees", "/pulls"]
+    responses["/pulls?"] = [dict(responses["/pulls"], draft=True, base={"ref": "main"})]
+    writes.clear()
+    assert envelope.check(request_data) == expected
+    assert not writes

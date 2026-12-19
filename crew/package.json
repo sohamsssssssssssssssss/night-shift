@@ -4,6 +4,7 @@
   "type": "module",
   "engines": { "node": ">=22.18.0" },
   "scripts": {
+    "night": "node src/night.ts",
     "crew": "node src/cli.ts",
     "build": "tsc",
     "test": "node --test test/*.test.ts"

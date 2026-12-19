@@ -9,7 +9,7 @@ import {
   type AgentWorkflowStreamEventHandler, type JsonObject,
 } from '@future-agi/omega-core';
 
-const root = resolve(import.meta.dirname, existsSync(join(import.meta.dirname, '../../pyproject.toml')) ? '../..' : '../../..');
+export const root = resolve(import.meta.dirname, existsSync(join(import.meta.dirname, '../../pyproject.toml')) ? '../..' : '../../..');
 export const outputRoot = process.env.NIGHTSHIFT_OUTPUT_ROOT || root;
 const execute = promisify(execFile);
 

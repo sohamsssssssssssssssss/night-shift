@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 
 from nightshift.ledger import create_job, open_ledger, set_status
 from nightshift.runner import ExecResult, Executor, TrialSpec, TrialSummary, run_trials
+from nightshift.stats import zero_failure_upper
 from nightshift.validator import Reason, Verdict, validate
 from nightshift.verdict import Decision, Outcome, decide
 
@@ -215,7 +216,7 @@ def _candidate_stage(db: sqlite3.Connection, args: argparse.Namespace, stage: St
     if config.fake != isinstance(executor, FakeExecutor):
         raise ValueError("executor changed; use a new job")
     after = _patch(args.patch.resolve(strict=True))
-    key = _digest([after, args.candidate_n])
+    key = _digest([after, 'cumulative' if args.cumulative else args.candidate_n])
     job = stage.job
     with TemporaryDirectory(dir=args.db.parent) as temp:
         root = _snapshot(Path(config.repo), Path(temp), args.db)
@@ -223,7 +224,9 @@ def _candidate_stage(db: sqlite3.Connection, args: argparse.Namespace, stage: St
         if _digest(_contents(sources)) != config.digest or stage.patch_key not in (None, key):
             raise ValueError("candidate inputs changed; use a new job")
         if stage.candidate is not None:
-            return json.loads(stage.candidate)
+            previous = json.loads(stage.candidate)
+            if not args.cumulative or previous['summary']['total'] >= args.candidate_n:
+                return previous
         spec = TrialSpec(root, config.test, config.image, args.candidate_n, "candidate", "case")
         with db:
             db.execute("UPDATE stages SET patch_key = ? WHERE job = ?", (key, job))
@@ -232,6 +235,8 @@ def _candidate_stage(db: sqlite3.Connection, args: argparse.Namespace, stage: St
         )
         result = {"validation": asdict(validation), "summary": asdict(summary),
                   "diff": _patch_diff(sources, after)}
+        if args.cumulative and summary.passed and not summary.failed:
+            result['upper'] = zero_failure_upper(summary.passed, 0.95)
         with db:
             db.execute("UPDATE stages SET candidate = ? WHERE job = ?", (json.dumps(result), job))
         return result
@@ -286,6 +291,8 @@ def main(argv: list[str] | None = None, *, executor: Executor | None = None) -> 
             command.add_argument("--job", required=True)
         if name == "baseline":
             command.add_argument("--include-failure-tail", action="store_true")
+        if name == 'candidate':
+            command.add_argument('--cumulative', action='store_true')
         if name == "decide":
             command.add_argument("--engineer-failed")
         if name in ("run", "baseline"):
