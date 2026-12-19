@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 from contextlib import closing
@@ -11,8 +12,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from nightshift.ledger import create_job, open_ledger, set_status
-from nightshift.runner import Executor, TrialSpec, TrialSummary, run_trials
-from nightshift.validator import validate
+from nightshift.runner import ExecResult, Executor, TrialSpec, TrialSummary, run_trials
+from nightshift.validator import Reason, Verdict, validate
 from nightshift.verdict import Outcome, decide
 
 
@@ -51,21 +52,39 @@ def _files(root: Path) -> dict[str, Path]:
     return files
 
 
-def _case_key(case: Case, sources: dict[str, Path], patch: dict[str, str]) -> str:
-    # Include counts because terminal jobs cannot change status on a later run.
-    contents = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in sources.items()}
-    payload = json.dumps([asdict(case), contents, patch], default=str, sort_keys=True)
-    return hashlib.sha256(payload.encode()).hexdigest()
+def _digest(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, default=str, sort_keys=True).encode()).hexdigest()
 
 
-def _job(db: sqlite3.Connection, case: Case, key: str) -> int:
+def _contents(sources: dict[str, Path]) -> dict[str, str]:
+    return {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in sources.items()}
+
+
+def _patch(path: Path) -> dict[str, str]:
+    after = {name: file.read_text(encoding="utf-8") for name, file in _files(path).items()}
+    if not after:
+        raise ValueError("patch directory has no files")
+    return after
+
+
+def _candidate(db: sqlite3.Connection, job: int, spec: TrialSpec, sources: dict[str, Path],
+               after: dict[str, str], executor: Executor | None, randomize: bool) -> tuple[Verdict, TrialSummary]:
+    before = {name: sources[name].read_text(encoding="utf-8") for name in after if name in sources}
+    validation = validate(before, after)
+    if not validation.ok:
+        return validation, TrialSummary(0, 0, 0, 0, 0)
+    patched = replace(spec, repo_dir=_apply(spec.repo_dir, after), kind="candidate")
+    return validation, run_trials(db, job, patched, executor, hashseed_random=randomize)
+
+
+def _job(db: sqlite3.Connection, repo: Path, test: str, key: str) -> int:
     db.execute("""CREATE TABLE IF NOT EXISTS case_jobs (
         case_key TEXT PRIMARY KEY, job_id INTEGER NOT NULL REFERENCES jobs(id)
     )""")
     row = db.execute("SELECT job_id FROM case_jobs WHERE case_key = ?", (key,)).fetchone()
     if row is not None:
         return row["job_id"]
-    job = create_job(db, str(case.repo), case.test)
+    job = create_job(db, str(repo), test)
     with db:
         db.execute("INSERT INTO case_jobs VALUES (?, ?)", (key, job))
     set_status(db, job, "running")
@@ -91,38 +110,130 @@ def run_case(db_path: Path, case: Case, executor: Executor | None = None) -> Out
         root = _snapshot(case.repo, Path(temp), db_path)
         spec = TrialSpec(root, case.test, case.image, case.baseline_n, "baseline", "case")
         sources = _files(root)
-        after = {name: path.read_text(encoding="utf-8") for name, path in _files(case.patch).items()}
-        if not after:
-            raise ValueError("patch directory has no files")
-        job = _job(db, case, _case_key(case, sources, after))
+        after = _patch(case.patch)
+        key = [asdict(case), _contents(sources), after]
+        if isinstance(executor, FakeExecutor):
+            key.append("fake")
+        job = _job(db, case.repo, case.test, _digest(key))
         baseline = run_trials(db, job, spec, executor, hashseed_random=case.hashseed_random)
-        before = {name: sources[name].read_text(encoding="utf-8") for name in after if name in sources}
-        validation = validate(before, after)
-        candidate = TrialSummary(0, 0, 0, 0, 0)
-        if validation.ok:
-            patched = _apply(root, after)
-            spec = TrialSpec(patched, case.test, case.image, case.candidate_n, "candidate", "case")
-            candidate = run_trials(db, job, spec, executor, hashseed_random=case.hashseed_random)
+        validation, candidate = _candidate(
+            db, job, replace(spec, n=case.candidate_n), sources, after, executor, case.hashseed_random
+        )
         outcome = decide(validation, baseline, candidate)
         set_status(db, job, outcome.decision.value)
         return outcome
 
 
+class FakeExecutor:
+    """Opt-in offline fixture: reproduce the failure, then pass the patch."""
+
+    def run(self, argv: list[str], timeout_s: int) -> ExecResult:
+        mount = argv[argv.index("-v") + 1]
+        return ExecResult(int(mount.endswith("/baseline:/work:ro")), "", "", False)
+
+
+def _baseline(db: sqlite3.Connection, args: argparse.Namespace, executor: Executor | None) -> dict:
+    repo = args.repo.resolve(strict=True)
+    with TemporaryDirectory(dir=args.db.parent) as temp:
+        root = _snapshot(repo, Path(temp), args.db)
+        spec = TrialSpec(root, args.test, args.image, args.baseline_n, "baseline", "case")
+        config = json.dumps([str(repo), args.test, args.image, args.baseline_n,
+                             args.hashseed_random, _digest(_contents(_files(root))),
+                             isinstance(executor, FakeExecutor)])
+        job = _job(db, repo, args.test, "crew:" + args.job)
+        with db:
+            db.execute("INSERT OR IGNORE INTO stages(job, name, config) VALUES (?, ?, ?)",
+                       (job, args.job, config))
+        row = db.execute("SELECT * FROM stages WHERE job = ?", (job,)).fetchone()
+        if row["config"] != config:
+            raise ValueError("baseline inputs changed; use a new job")
+        if row["baseline"] is not None:
+            return json.loads(row["baseline"])
+        summary = run_trials(db, job, spec, executor, hashseed_random=args.hashseed_random)
+        result = asdict(summary)
+        with db:
+            db.execute("UPDATE stages SET baseline = ? WHERE job = ?", (json.dumps(result), job))
+        return result
+
+
+def _candidate_stage(db: sqlite3.Connection, args: argparse.Namespace, row: sqlite3.Row,
+                     executor: Executor | None) -> dict:
+    repo, test, image, _, randomize, digest, fake = json.loads(row["config"])
+    if fake != isinstance(executor, FakeExecutor):
+        raise ValueError("executor changed; use a new job")
+    after = _patch(args.patch.resolve(strict=True))
+    key = _digest([after, args.candidate_n])
+    job = row["job"]
+    with TemporaryDirectory(dir=args.db.parent) as temp:
+        root = _snapshot(Path(repo), Path(temp), args.db)
+        sources = _files(root)
+        if _digest(_contents(sources)) != digest or row["patch_key"] not in (None, key):
+            raise ValueError("candidate inputs changed; use a new job")
+        if row["candidate"] is not None:
+            return json.loads(row["candidate"])
+        spec = TrialSpec(root, test, image, args.candidate_n, "candidate", "case")
+        with db:
+            db.execute("UPDATE stages SET patch_key = ? WHERE job = ?", (key, job))
+        validation, summary = _candidate(db, job, spec, sources, after, executor, randomize)
+        result = {"validation": asdict(validation), "summary": asdict(summary)}
+        with db:
+            db.execute("UPDATE stages SET candidate = ? WHERE job = ?", (json.dumps(result), job))
+        return result
+
+
+def _stage(args: argparse.Namespace, executor: Executor | None) -> dict:
+    args.db = args.db.resolve()
+    args.db.parent.mkdir(parents=True, exist_ok=True)
+    with closing(open_ledger(args.db)) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS stages (
+            job INTEGER PRIMARY KEY REFERENCES jobs(id), name TEXT UNIQUE NOT NULL, config TEXT NOT NULL,
+            baseline TEXT, patch_key TEXT, candidate TEXT
+        )""")
+        if args.command == "baseline":
+            return _baseline(db, args, executor)
+        row = db.execute("SELECT * FROM stages WHERE name = ?", (args.job,)).fetchone()
+        if row is None or row["baseline"] is None:
+            raise ValueError("baseline not complete")
+        if args.command == "candidate":
+            return _candidate_stage(db, args, row, executor)
+        if row["candidate"] is None:
+            raise ValueError("candidate not complete")
+        candidate = json.loads(row["candidate"])
+        check = candidate["validation"]
+        validation = Verdict(check["ok"], tuple(Reason(**r) for r in check["reasons"]))
+        outcome = decide(validation, TrialSummary(**json.loads(row["baseline"])),
+                         TrialSummary(**candidate["summary"]))
+        set_status(db, row["job"], outcome.decision.value)
+        return asdict(outcome)
+
+
 def main(argv: list[str] | None = None, *, executor: Executor | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    run = parser.add_subparsers(required=True).add_parser("run")
-    run.add_argument("--db", type=Path, required=True)
-    run.add_argument("--repo", type=Path, required=True)
-    run.add_argument("--test", required=True)
-    run.add_argument("--image", required=True)
-    run.add_argument("--patch", type=Path, required=True)
-    run.add_argument("--baseline-n", type=int, required=True)
-    run.add_argument("--candidate-n", type=int, required=True)
-    run.add_argument("--hashseed-random", action="store_true")
-    args = vars(parser.parse_args(argv))
-    db_path = args.pop("db")
-    outcome = run_case(db_path, Case(**args), executor)
-    print(json.dumps(asdict(outcome)))
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("run", "baseline", "candidate", "decide"):
+        command = commands.add_parser(name)
+        command.add_argument("--db", type=Path, required=True)
+        if name != "run":
+            command.add_argument("--job", required=True)
+        if name in ("run", "baseline"):
+            command.add_argument("--repo", type=Path, required=True)
+            command.add_argument("--test", required=True)
+            command.add_argument("--image", required=True)
+            command.add_argument("--baseline-n", type=int, required=True)
+            command.add_argument("--hashseed-random", action="store_true")
+        if name in ("run", "candidate"):
+            command.add_argument("--patch", type=Path, required=True)
+            command.add_argument("--candidate-n", type=int, required=True)
+    args = parser.parse_args(argv)
+    if executor is None and os.environ.get("NIGHTSHIFT_FAKE_EXECUTOR") == "1":
+        executor = FakeExecutor()
+    if args.command == "run":
+        fields = vars(args)
+        fields.pop("command")
+        result = asdict(run_case(fields.pop("db"), Case(**fields), executor))
+    else:
+        result = _stage(args, executor)
+    print(json.dumps(result))
 
 
 if __name__ == "__main__":

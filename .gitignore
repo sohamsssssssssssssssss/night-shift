@@ -1,6 +1,8 @@
 __pycache__/
 .venv/
 node_modules/
+/crew/node_modules/
+/crew/dist/
 state/
 *.sqlite3
 *.sqlite3-wal

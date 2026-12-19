@@ -8,6 +8,23 @@ Night Shift is a night crew of agents for open-source projects. It aims to find 
 
 With Python 3.11+ and pytest 7+ available, run `python3 -m pytest` from the repository root. Night Shift itself uses only the standard library.
 
+## Crew (Omega)
+
+Use Node.js 22.18+ and Python 3.11+. From the repository root, run `cd crew` and `npm ci`. The CLI uses the repository’s `.venv/bin/python` if present, otherwise `python3`. For real trials, start Docker and supply a local image with Python and pytest installed.
+
+```sh
+npm run crew -- run --job hash-demo --repo ../samples/flaky-demo \
+  --test tests/test_hash.py::test_shift_order --image nightshift-pytest:latest \
+  --patch ../samples/flaky-demo/patches/sort --baseline-n 10 --candidate-n 59 --hashseed-random
+
+# After an interruption, from crew/:
+npm run crew -- resume --job hash-demo
+```
+
+Omega saves the latest checkpoint, checkpoint history and SQLite trial ledger in `state/crew/<job>/` at the repository root. Keep the repo and patch unchanged for resume; use a new job ID for different inputs. The engineer step passes through the supplied patch. Python validates it and prints a deterministic verdict through the CLI. All decisions exit zero; infrastructure failures exit nonzero.
+
+Run `npm run build` and `npm test` in `crew/` to type-check and test recovery. The crash test sets `NIGHTSHIFT_FAKE_EXECUTOR=1` for its child processes only; simulated results are not evidence of a fix.
+
 ## Reading the bounds
 
 `cp_interval` returns two one-sided Clopper–Pearson bounds, each at the requested confidence. For example, zero failures in 100 trials gives a 95% upper bound of about 2.95%. For a central 95% interval, request 97.5% confidence per bound. A fix meets the statistical threshold only when the upper bound is strictly below the maximum failure rate.

@@ -81,6 +81,51 @@ def test_resume_interrupted_candidate(tmp_path: Path) -> None:
         assert [job["status"] for job in list_jobs(conn)] == ["verified", "rejected"]
 
 
+@pytest.mark.parametrize(("patch", "expected"), [("sort", "verified"), ("skip", "rejected")])
+def test_stages(tmp_path: Path, capsys: pytest.CaptureFixture[str], patch: str, expected: str) -> None:
+    db = tmp_path / "case.sqlite3"
+    common = ["--db", str(db), "--job", "demo"]
+    baseline = ["baseline", *common, "--repo", str(DEMO), "--test", TARGET,
+                "--image", "img", "--baseline-n", "2", "--hashseed-random"]
+    candidate = ["candidate", *common, "--patch", str(DEMO / "patches" / patch), "--candidate-n", "59"]
+    decide = ["decide", *common]
+    with pytest.raises(ValueError, match="baseline not complete"):
+        main(candidate)
+    fake = FakeExecutor(tmp_path, 1, 0, *([0] * 59))
+    results = []
+    for stage in (baseline, candidate, decide):
+        main(stage, executor=fake)
+        results.append(json.loads(capsys.readouterr().out))
+        main(stage, executor=FakeExecutor(tmp_path))
+        assert json.loads(capsys.readouterr().out) == results[-1]
+    assert results[0]["failed"] == 1
+    assert results[1]["summary"]["passed"] == (59 if patch == "sort" else 0)
+    assert results[2]["decision"] == expected
+    with closing(open_ledger(db)) as conn:
+        assert [job["status"] for job in list_jobs(conn)] == [expected]
+    with pytest.raises(ValueError, match="inputs changed"):
+        main([*candidate[:-1], "60"], executor=fake)
+
+
+def test_interrupted_stages(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = tmp_path / "case.sqlite3"
+    common = ["--db", str(db), "--job", "interrupted"]
+    baseline = ["baseline", *common, "--repo", str(DEMO), "--test", TARGET,
+                "--image", "img", "--baseline-n", "2", "--hashseed-random"]
+    candidate = ["candidate", *common, "--patch", str(DEMO / "patches/sort"), "--candidate-n", "2"]
+    for stage, kind in ((baseline, "baseline"), (candidate, "candidate")):
+        with pytest.raises(KeyboardInterrupt):
+            main(stage, executor=FakeExecutor(tmp_path, 1 if kind == "baseline" else 0))
+        with pytest.raises(ValueError, match="not complete"):
+            main(["decide", *common])
+        resumed = FakeExecutor(tmp_path, 0)
+        main(stage, executor=resumed)
+        assert resumed.calls == [(kind, 1)]
+        capsys.readouterr()
+    main(["decide", *common])
+    assert json.loads(capsys.readouterr().out)["decision"] == "unproven"
+
+
 @pytest.mark.parametrize("seed", [-1, 2**32, True, "1 --help"])
 def test_invalid_seed(tmp_path: Path, seed: int | str) -> None:
     with pytest.raises(ValueError, match="hashseed"):
