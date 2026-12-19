@@ -10,6 +10,6 @@ For each retained case, we started pytest in a fresh process 40 times per revisi
 
 ## Local setup and draft publication
 
-Each `targets/build/<id>.Dockerfile` takes the **parent** source snapshot, without Git metadata, as its build context. Build it with the `image` tag in the inventory. For a replay, use the same image for each revision and mount the corresponding snapshot at `/work`, read-only. Use `python -m pytest -q -p no:cacheprovider -- <test_id>` with the runner's `/scratch` tmpfs, a fresh hash seed, `--network none`, `--read-only`, `--cpus 1` and `--memory 2g`.
+Each `targets/build/<id>.Dockerfile` takes the **parent** source snapshot, without Git metadata, as its build context. Build it with the `image` tag in the inventory. The build copies only the upstream package tree and files needed to build that package, not the rest of the checkout. For a replay, use the same image for each revision and mount the corresponding snapshot at `/work`, read-only. Use `python -m pytest -q -p no:cacheprovider -- <test_id>` with the runner's `/scratch` tmpfs, a fresh hash seed, `--network none`, `--read-only`, `--cpus 1` and `--memory 2g`.
 
 `night-plan-real.json` points at local shallow checkouts containing only the parent commits. The named fork base branches are pinned locally at those commits. No branches have been pushed to the upstream forks: before enabling draft publication, publish each configured base branch to its fork at the exact parent SHA. The draft envelope rejects a missing base or one whose SHA differs from local HEAD.
