@@ -12,7 +12,7 @@ from dataclasses import asdict, astuple, dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from nightshift.ledger import create_job, open_ledger, set_status
+from nightshift.ledger import create_job, open_ledger, resolve_ledger_path, set_status
 from nightshift.runner import ExecResult, Executor, TrialSpec, TrialSummary, run_trials
 from nightshift.stats import zero_failure_upper
 from nightshift.validator import Reason, Verdict, validate
@@ -250,8 +250,6 @@ def _last_failure(db: sqlite3.Connection, job: str) -> str:
 
 
 def _stage(args: argparse.Namespace, executor: Executor | None) -> dict:
-    args.db = args.db.resolve()
-    args.db.parent.mkdir(parents=True, exist_ok=True)
     with closing(open_ledger(args.db)) as db:
         db.execute("""CREATE TABLE IF NOT EXISTS stages (
             job INTEGER PRIMARY KEY REFERENCES jobs(id), name TEXT UNIQUE NOT NULL, config TEXT NOT NULL,
@@ -286,7 +284,7 @@ def main(argv: list[str] | None = None, *, executor: Executor | None = None) -> 
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("run", "baseline", "candidate", "decide"):
         command = commands.add_parser(name)
-        command.add_argument("--db", type=Path, required=True)
+        command.add_argument("--db", required=True)
         if name != "run":
             command.add_argument("--job", required=True)
         if name == "baseline":
@@ -305,6 +303,13 @@ def main(argv: list[str] | None = None, *, executor: Executor | None = None) -> 
             command.add_argument("--patch", type=Path, required=True)
             command.add_argument("--candidate-n", type=int, required=True)
     args = parser.parse_args(argv)
+    try:
+        db_path = resolve_ledger_path(args.db)
+        if db_path == ":memory:":
+            raise ValueError("case commands require an on-disk ledger")
+        args.db = Path(db_path)
+    except ValueError as exc:
+        parser.error(f"--db: {exc}")
     if executor is None and os.environ.get("NIGHTSHIFT_FAKE_EXECUTOR") == "1":
         executor = FakeExecutor()
     if args.command == "run":

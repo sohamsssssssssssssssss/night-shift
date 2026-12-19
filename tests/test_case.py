@@ -49,6 +49,7 @@ def test_cli_case(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], patch: str, failure: int, expected: str
 ) -> None:
     db = tmp_path / "state" / "ledger.sqlite3"
+    db.parent.mkdir()
     args = _args(db, patch)
     fake = FakeExecutor(db.parent, failure, *([0] * 60))
     main(args, executor=fake)
