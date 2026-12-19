@@ -1,51 +1,137 @@
 # Night Shift
 
-**Status:** work in progress · Built with Tirion, runs on Omega
+**Night Shift proposes test-only fixes for flaky pytest tests overnight and shows the evidence by morning.**
 
-Night Shift is a night crew of agents for open-source projects. It aims to find flaky pytest tests, propose test-only fixes without weakening assertions, and show whether the evidence supports each fix. Python runs the probes and validation, SQLite keeps the trial record, and exact binomial bounds quantify how much flakiness could remain.
+Flaky tests waste team time on reruns and on deciding whether a failure is real.<br>
+An overnight fix is no help if it just skips the test or weakens an assertion.<br>
+Night Shift checks the patch and measures the result independently of the agent; a maintainer decides whether to merge.
 
-## Running the tests
+## How it works
 
-With Python 3.11+ and pytest 7+ available, run `python3 -m pytest` from the repository root. Night Shift itself uses only the standard library.
-
-## Crew (Omega)
-
-Use Node.js 22.18+ and Python 3.11+. From the repository root, run `cd crew` and `npm ci`. The CLI uses the repository’s `.venv/bin/python` if present, otherwise `python3`. For real trials, start Docker and supply a local image with Python and pytest installed.
-
-```sh
-npm run crew -- run --job hash-demo --repo ../samples/flaky-demo \
-  --test tests/test_hash.py::test_shift_order --image nightshift-pytest:latest \
-  --patch ../samples/flaky-demo/patches/sort --baseline-n 10 --candidate-n 59 --hashseed-random
-
-# After an interruption, from crew/:
-npm run crew -- resume --job hash-demo
+```text
+Plan → baseline Docker trials → Tirion (sandboxed, test-only patch)
+     → validator (9 AST checks) → candidate Docker trials
+     → deterministic verdict (Clopper–Pearson)
+     → draft PR on our own fork (verified, if configured) → morning report
 ```
 
-Omega saves the latest checkpoint, checkpoint history and SQLite trial ledger in `state/crew/<job>/` at the repository root. Keep the repo and patch unchanged for resume; use a new job ID for different inputs. With `--patch`, the engineer passes through the supplied directory. Omit `--patch` to have Omega run signed-in Tirion from `PATH` in a fresh `engineer/work` copy. It saves replacement files in `engineer/patch` and reuses `engineer/engineer.json` on resume. A timeout or approval failure goes directly to `needs_human`. For a proposed patch, Python validates it and prints a deterministic verdict through the CLI. All decisions exit zero; infrastructure failures exit nonzero.
+The [SQLite ledger](src/nightshift/ledger.py) records individual attempts. On [crash-safe resume](docs/night-runner.md#dispatch-and-recovery), the runner reuses committed attempts rather than counting or running them twice. The report reads the accumulated evidence, including completed trials from interrupted rounds.
 
-Run `npm run build` and `npm test` in `crew/` to type-check and test recovery. The crash test sets `NIGHTSHIFT_FAKE_EXECUTOR=1` for its child processes only; simulated results are not evidence of a fix.
+## Tool map
 
-## Morning report
+| Tool | What it does |
+| --- | --- |
+| **Tirion — engineer** | Runs headless with `--prompt-permission-mode fail-on-ask` in an Omega `LocalSandbox`. It proposes replacement test files from a clean copy and baseline evidence. The model egress allowlist is `chatgpt.com:443` only. See [sandbox policy](docs/engineer-sandbox.md). |
+| **Omega — orchestration** | `AgentWorkflowRunner` and [`AgentWorkflowCheckpoint`](crew/src/checkpoint.ts) run and checkpoint the [case workflow](crew/src/workflow.ts); `CommandSubagentRunner` and `LocalSandbox` [supervise Tirion](crew/src/engineer.ts). [`DurableRunController`, `DurableRunWorker`, `SqliteDurableRunStore`, and `SqliteOmegaDurableTaskJournalStore`](crew/src/night-worker.ts) queue, claim, and replay overnight work. |
+| **SonarQube Cloud — quality gate** | Analyzes Night Shift PRs. The [`main-quality-gate` GitHub ruleset](https://github.com/sohamsssssssssssssssss/night-shift/rules/29987772) requires `SonarCloud Code Analysis` to pass before merging into `main`, with no bypass actors. The [report reader](src/nightshift/sonar.py) queries public gate status anonymously when PR context is available. Vortex is not available on the Free plan, so we did not use the live Tirion ↔ Sonar integration. |
 
-Each real crew run writes a UTC `runs/YYYYMMDD-HHMMSS/` directory. Simulated runs go to `state/simulated-runs/` instead. Resume appends to the same `events.jsonl` and replaces `summary.json` with the latest ledger evidence. Pass `--pr` with an existing GitHub draft PR URL on `run` to include its anonymous SonarCloud gate and open issues when generating the report. The project key comes from `sonar.projectKey` in `.sonarcloud.properties`, `NIGHTSHIFT_SONAR_PROJECT`, or the origin remote, in that order.
+## Trust model
 
-From the repository root, render the [simulated demo](docs/sample-report/morning-report.html) or substitute your own run directory:
+- **Night envelope.** [`envelope.py`](src/nightshift/envelope.py) allows steps within the deadline, Tirion calls within budget, ledger-backed test patches, and drafts for verified real patches only. Publication requires an approved fork, a clean checkout, and a fork base matching local `HEAD`. It blocks arbitrary paths, symlinks, protected files (`validator.py`, `verdict.py`, and `.git`), simulated or unverified publication, upstream writes, general pushes, and ready-for-review or merge operations.
+- **Deterministic verdict.** [Python](src/nightshift/verdict.py) uses the validator result and measured trial counts. Verification requires reproduction at baseline, no candidate failures, and a one-sided [Clopper–Pearson](src/nightshift/stats.py) upper bound strictly below the configured threshold. Zero failures in 100 trials still leaves a 95% upper bound of about 2.95%. The LLM may only escalate to `NEEDS_HUMAN`, not override the result to pass. Nothing auto-merges.
+- **Blind historical replay.** The engineer sees the parent source without Git history, the target selector, and allowlisted baseline evidence. The [maintainer fix and commit ID](targets/README.md#blind-round) are judge-only inputs, not part of the engineer prompt or work copy. Keep upstream history and fixed snapshots separate; the sandbox does not generally isolate host reads.
+
+The [validator](src/nightshift/validator.py) rejects nine classes of changes without importing or running the patch:
+
+1. Non-test paths.
+2. Invalid Python syntax.
+3. Removal or renaming of an existing test.
+4. Added skips or expected failures.
+5. Added rerun markers or recognizable retry loops.
+6. Added broad exception handling in tests.
+7. A lower recognized assertion count in a test.
+8. Replacement of an assertion with a truthy constant.
+9. Looser or unverifiable changes to recognized numeric tolerances.
+
+These are syntax checks, not a proof of equivalence. Aliases and indirect calls can evade recognition, and an assertion can change meaning without changing its count. Read the diff even when the validator and trials pass.
+
+## Real targets
+
+**3 of 9 repositories screened qualified; the target was eight.** We replayed each selector in fresh pytest processes on the immediate parent and the historical test-only fix: 40 trials per revision, randomized hash seeds, the same per-case Docker environment, and no container network. Qualification required at least one real parent failure and zero fix failures; skips, collection errors, missing dependencies, and timeouts did not count. See the [method](targets/README.md) and [inventory](targets/cases.json).
+
+| Repo | Pytest selector | Parent fails / 40 | Historical fix fails / 40 | Category |
+| --- | --- | ---: | ---: | --- |
+| Click | `tests/test_utils.py::test_echo_via_pager` | 40 / 40 | 0 / 40 | Shared temporary file |
+| AnyIO | `tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling` | 2 / 40 | 0 / 40 | Thread shutdown timing |
+| Trio | `trio/tests/test_scheduler_determinism.py::test_the_trio_scheduler_is_not_deterministic` | 2 / 40 | 0 / 40 | Scheduler ordering |
+
+Click was intermittently failing upstream, but failed deterministically in our replayed parallel configuration (four pytest-xdist workers). A trial counted as a failure if any parameter failed. These counts are for **historical target qualification**, not for agent-generated patches.
+
+## Run it
+
+Use a normal macOS terminal, Node.js 22.18+, Python 3.12 (the package supports 3.11+), Docker Desktop or OrbStack, and a signed-in Tirion CLI on `PATH`. Sign in to `gh` only if you want to publish drafts.
+
+From the checkout root:
 
 ```sh
-PYTHONPATH=src .venv/bin/python -m nightshift.report docs/sample-report
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+npm --prefix crew ci
+tirion --version
 ```
 
-Open `morning-report.html` locally. The report window and clock-out time default to Asia/Kolkata (IST). Set `NIGHTSHIFT_REPORT_TZ` to another IANA zone to override this; JSON timestamps remain UTC. Review redacted diffs before publishing run artifacts. Reports never merge a change; only Sam can do that.
+For the [smoke plan](night-plan.json), provide a local `nightshift-pytest:local` image with Python and pytest. For the [real replay plan](night-plan-real.json), replace the machine-specific repo paths with parent-only checkouts and build the [target images](targets/README.md#local-setup-and-draft-publication). Set `draft_pr` to `null` for local-only runs; otherwise verify the configured fork bases. See the [plan schema](night-plan.schema.json).
 
-## Reading the bounds
+```sh
+scripts/night.sh night-plan.json                  # scripts/night.sh <plan>
+run=runs/YYYYMMDD-HHMMSS                         # substitute the printed UTC run ID
+# From another terminal, request a stop after the current step:
+touch "$run/STOP"
+# Once stopped, clear STOP and resume that same run:
+rm -f "$run/STOP"
+npm --prefix crew run night -- --resume "$run"
+# Re-render the report from saved evidence:
+PYTHONPATH=src .venv/bin/python -m nightshift.report "$run"
+```
 
-`cp_interval` returns two one-sided Clopper–Pearson bounds, each at the requested confidence. For example, zero failures in 100 trials gives a 95% upper bound of about 2.95%. For a central 95% interval, request 97.5% confidence per bound. A fix meets the statistical threshold only when the upper bound is strictly below the maximum failure rate.
+Keep `state/night/<id>/` and `state/crew/<job>/` for recovery. Follow the [pull-the-plug drill](scripts/pull-the-plug.md) to check that completed trial IDs and timestamps survive a crash. The [sample report](docs/sample-report/morning-report.html) is **simulated**, not evidence of a fix.
 
-## Other AI tools used
+## What judges should inspect
 
-- Claude for planning
-- GPT-6.3 Astra for planning review
+| In `runs/<id>/` | What to look for |
+| --- | --- |
+| `events.jsonl` | Elapsed work, heartbeats, trial rounds, recovery events (if interrupted), and any envelope refusals. |
+| `summary.json` | Baseline and candidate counts, the failure-rate bound, and the verdict with its reasons. |
+| `morning-report.html` | The patch diff, review items, draft link and Sonar status when available. |
+| `stdout.log` | Wrapper-captured diagnostics; review and redact before sharing. |
 
-## Licence
+[Real runs](runs/README.md) use UTC run IDs. Simulated runs stay separate. Start with the report, then compare its conclusions with the summary and event log; a configured time limit is not proof of a six-hour run.
+
+## Results (filled after the final run)
+
+- **TODO:** Final run ID, observed start/end times and elapsed duration, with a link to the redacted 6-hour run log.
+- **TODO:** Per-case baseline/candidate counts, exact bounds, verdicts, and draft PR links if any.
+- **TODO:** Final morning report and demo video.
+
+## Honest history
+
+PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](https://github.com/sohamsssssssssssssssss/night-shift/pull/6), and [#8](https://github.com/sohamsssssssssssssssss/night-shift/pull/8) were merged with failing Sonar gates. Their follow-ups [#2](https://github.com/sohamsssssssssssssssss/night-shift/pull/2), [#7](https://github.com/sohamsssssssssssssssss/night-shift/pull/7), and [#9](https://github.com/sohamsssssssssssssssss/night-shift/pull/9) fixed the respective failures. After #8, the [ruleset](https://github.com/sohamsssssssssssssssss/night-shift/rules/29987772) made the gate mandatory. Earlier exposed SonarQube tokens were revoked; the project now requires no Sonar token.
+
+## AI tools used
+
+| Tool | Role |
+| --- | --- |
+| Tirion (Sonar) with GPT-6.3 Astra | Primary builder of all project code. |
+| Claude (Anthropic) | Planning, task specs, and review. |
+| GPT-6.3 Astra via Codex | Early idea rounds. |
+| Ollama `qwen3.5:9b` | Local Omega setup check only. |
+
+Sam (Soham Shinde) reviewed and merged every PR.
+
+## Hackathon checklist
+
+| WeMakeDevs × Sonar × Future AGI requirement | Evidence or remaining work |
+| --- | --- |
+| Tirion performs the engineering work | [Engineer](crew/src/engineer.ts) and [sandbox policy](docs/engineer-sandbox.md). |
+| Omega orchestrates and recovers overnight work | [Workflow](crew/src/workflow.ts), [durable worker](crew/src/night-worker.ts), and [crash drill](scripts/pull-the-plug.md). |
+| SonarQube Cloud analyzes PRs | [Required check](https://github.com/sohamsssssssssssssssss/night-shift/rules/29987772) and [anonymous report integration](src/nightshift/sonar.py). Vortex not used. |
+| Safe, independently verified proposals | [Envelope](src/nightshift/envelope.py), [AST validator](src/nightshift/validator.py), and [verdict](src/nightshift/verdict.py). |
+| Real open-source replay targets | [Inventory](targets/cases.json); 3 qualified. **TODO:** Gap to the eight-target goal. |
+| Six-hour autonomous run with logs | [Real plan](night-plan-real.json). **TODO:** Final run log and observed duration. |
+| Morning report with results | [Simulated sample](docs/sample-report/). **TODO:** Final real report. |
+| Demo video | **TODO:** Link after recording. |
+| AI disclosure and license | [AI tools used](#ai-tools-used) and [MIT](LICENSE). |
+
+## License
 
 [MIT](LICENSE)
