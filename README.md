@@ -25,6 +25,18 @@ Omega saves the latest checkpoint, checkpoint history and SQLite trial ledger in
 
 Run `npm run build` and `npm test` in `crew/` to type-check and test recovery. The crash test sets `NIGHTSHIFT_FAKE_EXECUTOR=1` for its child processes only; simulated results are not evidence of a fix.
 
+## Morning report
+
+Each real crew run writes a UTC `runs/YYYYMMDD-HHMMSS/` directory. Simulated runs go to `state/simulated-runs/` instead. Resume appends to the same `events.jsonl` and replaces `summary.json` with the latest ledger evidence. Pass `--pr` with an existing GitHub draft PR URL on `run` to include its anonymous SonarCloud gate and open issues when generating the report. The project key comes from `sonar.projectKey` in `.sonarcloud.properties`, `NIGHTSHIFT_SONAR_PROJECT`, or the origin remote, in that order.
+
+From the repository root, render the [simulated demo](docs/sample-report/morning-report.html) or substitute your own run directory:
+
+```sh
+PYTHONPATH=src .venv/bin/python -m nightshift.report docs/sample-report
+```
+
+Open `morning-report.html` locally. The report window and clock-out time default to Asia/Kolkata (IST). Set `NIGHTSHIFT_REPORT_TZ` to another IANA zone to override this; JSON timestamps remain UTC. Review redacted diffs before publishing run artifacts. Reports never merge a change; only Sam can do that.
+
 ## Reading the bounds
 
 `cp_interval` returns two one-sided Clopper–Pearson bounds, each at the requested confidence. For example, zero failures in 100 trials gives a 95% upper bound of about 2.95%. For a central 95% interval, request 97.5% confidence per bound. A fix meets the statistical threshold only when the upper bound is strictly below the maximum failure rate.

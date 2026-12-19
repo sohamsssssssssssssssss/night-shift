@@ -47,16 +47,18 @@ function prompt(test: string, baseline: JsonObject) {
   ].join('\n');
 }
 
-async function supervise(work: string, task: string) {
+export type ExitHandler = (exitCode: number, retry: boolean) => void;
+
+async function supervise(work: string, task: string, onExit: ExitHandler) {
   const state = await mkdtemp(join(dirname(work), 'tirion-state-'));
   try {
-    return await runTirion(work, task, state);
+    return await runTirion(work, task, state, onExit);
   } finally {
     await rm(state, { recursive: true, force: true });
   }
 }
 
-async function runTirion(work: string, task: string, state: string) {
+async function runTirion(work: string, task: string, state: string, onExit: ExitHandler) {
   const { command, args } = tirionCommand();
   const fake = Boolean(process.env.NIGHTSHIFT_FAKE_TIRION);
   // Keep Tirion's workspace discovery from climbing into the Night Shift checkout.
@@ -98,7 +100,11 @@ async function runTirion(work: string, task: string, state: string) {
     const runner = new CommandSubagentRunner();
     const run = () => runner.run({ task, profile, sandbox, parent: { agentId: 'engineer_patch' } });
     const first = await run();
-    return first.exitCode === 75 ? await run() : first;
+    onExit(first.exitCode, first.exitCode === 75);
+    if (first.exitCode !== 75) return first;
+    const second = await run();
+    onExit(second.exitCode, false);
+    return second;
   } finally {
     await sandbox.dispose();
   }
@@ -156,14 +162,14 @@ export function patchPath(dir: string) {
   return join(dir, 'engineer', 'patch');
 }
 
-async function generate(input: CaseInput, dir: string, baseline: JsonObject) {
+async function generate(input: CaseInput, dir: string, baseline: JsonObject, onExit: ExitHandler) {
   const work = join(dir, 'engineer', 'work');
   if ((dir + sep).startsWith(input.repo + sep) || (input.repo + sep).startsWith(dir + sep)) {
     throw new Error('Repository and job directory must be separate');
   }
   const before = await files(input.repo);
   await copy(input.repo, work, before.keys());
-  const result = await supervise(work, prompt(input.test, baseline));
+  const result = await supervise(work, prompt(input.test, baseline), onExit);
   const tirion = decode(result);
   let reason = failure(result, tirion);
   const after = reason ? before : await files(work);
@@ -178,14 +184,14 @@ async function generate(input: CaseInput, dir: string, baseline: JsonObject) {
     tokens: tirion.usage ?? {}, exitCode: result.exitCode };
 }
 
-async function engineer(input: CaseInput, dir: string, baseline: JsonObject): Promise<JsonObject> {
+async function engineer(input: CaseInput, dir: string, baseline: JsonObject, onExit: ExitHandler): Promise<JsonObject> {
   if (input.patch) return { status: 'ready', patch: input.patch, reason: '' };
   const file = join(dir, 'engineer', 'engineer.json');
   let record: Awaited<ReturnType<typeof generate>>;
   if (existsSync(file)) {
     record = JSON.parse(await readFile(file, 'utf8'));
   } else {
-    record = await generate(input, dir, baseline);
+    record = await generate(input, dir, baseline, onExit);
     const temp = `${file}.${process.pid}.new`;
     await writeFile(temp, JSON.stringify(record, null, 2), { flush: true });
     await rename(temp, file);
@@ -195,10 +201,10 @@ async function engineer(input: CaseInput, dir: string, baseline: JsonObject): Pr
   return { status: 'ready', patch: patchPath(dir), reason: '' };
 }
 
-export function engineerTool(input: CaseInput, dir: string) {
+export function engineerTool(input: CaseInput, dir: string, onExit: ExitHandler) {
   return tool({
     name: 'engineer_patch', description: 'Select a fixed patch or supervise Tirion in a work copy',
     inputSchema: { type: 'object', properties: { baseline: { type: 'object' } }, required: ['baseline'] },
-    execute: ({ baseline }: JsonObject) => engineer(input, dir, baseline as JsonObject),
+    execute: ({ baseline }: JsonObject) => engineer(input, dir, baseline as JsonObject, onExit),
   });
 }
