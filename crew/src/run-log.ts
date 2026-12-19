@@ -48,7 +48,8 @@ function evidence(job: string) {
 }
 
 export async function runLog(input: CaseInput, previous?: string) {
-  const root = join(outputRoot, 'runs');
+  const simulated = process.env.NIGHTSHIFT_FAKE_EXECUTOR === '1';
+  const root = join(outputRoot, simulated ? 'state/simulated-runs' : 'runs');
   const id = previous ?? await allocate(root);
   if (!/^\d{8}-\d{6}$/.test(id)) throw new Error('Invalid run ID');
   const dir = join(root, id);
@@ -75,7 +76,7 @@ export async function runLog(input: CaseInput, previous?: string) {
   function finish(outcome?: object) {
     const item = { job, test: input.test, pr: input.pr, ...outcome, ...(outcome && evidence(job)) };
     const end = new Date().toISOString();
-    const summary = { start, end, simulated: process.env.NIGHTSHIFT_FAKE_EXECUTOR === '1', cases: [item] };
+    const summary = { start, end, simulated, cases: [item] };
     const target = join(dir, 'summary.json');
     const temp = `${target}.${process.pid}.new`;
     writeFileSync(temp, encode(summary), { flush: true });

@@ -27,15 +27,15 @@ Run `npm run build` and `npm test` in `crew/` to type-check and test recovery. T
 
 ## Morning report
 
-Each crew run writes a UTC `runs/YYYYMMDD-HHMMSS/` directory. Resume appends to the same `events.jsonl` and replaces `summary.json` with the latest ledger evidence. Pass `--pr` with an existing GitHub draft PR URL on `run` to include its anonymous SonarCloud gate and open issues when generating the report. The project key comes from `sonar.projectKey` in `.sonarcloud.properties`, `NIGHTSHIFT_SONAR_PROJECT`, or the origin remote, in that order.
+Each real crew run writes a UTC `runs/YYYYMMDD-HHMMSS/` directory. Simulated runs go to `state/simulated-runs/` instead. Resume appends to the same `events.jsonl` and replaces `summary.json` with the latest ledger evidence. Pass `--pr` with an existing GitHub draft PR URL on `run` to include its anonymous SonarCloud gate and open issues when generating the report. The project key comes from `sonar.projectKey` in `.sonarcloud.properties`, `NIGHTSHIFT_SONAR_PROJECT`, or the origin remote, in that order.
 
-From the repository root, render the [simulated demo](runs/20261219-153655/morning-report.html) or substitute your own run directory:
+From the repository root, render the [simulated demo](docs/sample-report/morning-report.html) or substitute your own run directory:
 
 ```sh
-PYTHONPATH=src .venv/bin/python -m nightshift.report runs/20261219-153655
+PYTHONPATH=src .venv/bin/python -m nightshift.report docs/sample-report
 ```
 
-Open `morning-report.html` locally. Review redacted diffs before publishing run artifacts. Reports never merge a change; only Sam can do that.
+Open `morning-report.html` locally. The report window and clock-out time default to Asia/Kolkata (IST). Set `NIGHTSHIFT_REPORT_TZ` to another IANA zone to override this; JSON timestamps remain UTC. Review redacted diffs before publishing run artifacts. Reports never merge a change; only Sam can do that.
 
 ## Reading the bounds
 

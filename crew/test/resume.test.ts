@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
@@ -57,7 +57,8 @@ test('SIGKILL after hunter_baseline resumes without repeating completed steps', 
   assert.deepEqual(prior.at(-1)?.completedNodeIds, ['input', 'hunter_baseline']);
   const saved = JSON.parse(readFileSync(join(dir, 'checkpoint.json'), 'utf8'));
   assert.deepEqual(saved.checkpoint, prior.at(-1));
-  const run = join(root, 'runs', saved.runId);
+  assert.equal(existsSync(join(root, 'runs')), false);
+  const run = join(root, 'state/simulated-runs', saved.runId);
   const events = () => readFileSync(join(run, 'events.jsonl'), 'utf8');
   const prefix = events();
   assert.match(prefix, /workflow.checkpointed/);

@@ -2,10 +2,13 @@
 
 import argparse
 import json
+import os
 import re
 from collections import Counter
+from datetime import datetime
 from html import escape
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from nightshift import sonar
 from nightshift.stats import cp_interval
@@ -107,6 +110,10 @@ def _timeline(events: list[dict]) -> str:
 
 
 def render(summary: dict, events: list[dict]) -> str:
+    zone = ZoneInfo(os.environ.get('NIGHTSHIFT_REPORT_TZ', 'Asia/Kolkata'))
+    start = datetime.fromisoformat(summary['start']).astimezone(zone)
+    end = datetime.fromisoformat(summary['end']).astimezone(zone)
+    window = f'{start:%Y-%m-%d %H:%M:%S %Z} → {end:%Y-%m-%d %H:%M:%S %Z}'
     cases = summary['cases']
     counts = Counter(map(_decision, cases))
     totals = ''.join(f'<strong>{d.name} {counts[d]}</strong>' for d in Decision)
@@ -117,7 +124,7 @@ def render(summary: dict, events: list[dict]) -> str:
     )
     mode = 'Simulated executor' if summary['simulated'] else 'Real Docker executor'
     return f"""{_HEADER}
-<p>{escape(summary['start'])} → {escape(summary['end'])} · {mode} · Cases: {len(cases)}</p>
+<p>{escape(window)} · {mode} · Cases: {len(cases)}</p>
 <p>{totals}</p><h2>What needs Sam</h2><ul>{actions}</ul>
 {''.join(_case(case, i) for i, case in enumerate(cases))}
 <section><h2>Timeline</h2>{_timeline(events)}</section>
@@ -125,7 +132,7 @@ def render(summary: dict, events: list[dict]) -> str:
 <p>Simulated trials illustrate the workflow; only a real executor tests the patch.
 The validator can miss dynamic aliases, indirect retries and semantic weakening.
 Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
-<footer>Night shift clocked out at {escape(summary['end'][11:16])}. Coffee is on you.</footer>
+<footer>Night shift clocked out at {escape(end.strftime('%H:%M %Z'))}. Coffee is on you.</footer>
 </body></html>
 """
 

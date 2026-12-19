@@ -28,7 +28,7 @@ async function run(t: TestContext, scenario: string) {
   assert.ok(!readdirSync(engineer).some(name => name.startsWith('tirion-state-')));
   const calls = readFileSync(join(engineer, 'work/.pytest_cache/calls'), 'utf8').length;
   const history = readFileSync(join(dir, 'checkpoints.jsonl'), 'utf8').trim().split('\n');
-  const log = join(root, 'runs', JSON.parse(history[0]).runId);
+  const log = join(root, 'state/simulated-runs', JSON.parse(history[0]).runId);
   return { outcome: JSON.parse(stdout), record, calls, dir, job, engineer, history, env, log };
 }
 
