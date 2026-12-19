@@ -1,7 +1,9 @@
 import json
 import subprocess
 import time
+from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -128,6 +130,36 @@ def test_no_non_draft_or_merge(request_data, github):
     with pytest.raises(ValueError, match="forbidden"):
         fork.api("/pulls/1/merge", merge_method="squash")
     assert not github[1]
+
+
+def test_real_plan_fork_bases(request_data, monkeypatch, tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    plan = json.loads((root / "night-plan-real.json").read_text())
+    inventory = {case["id"]: case for case in json.loads((root / "targets/cases.json").read_text())}
+    assert {case["id"] for case in plan["cases"]} == inventory.keys()
+    assert len(plan["cases"]) == len(inventory)
+
+    for case in plan["cases"]:
+        target = inventory[case["id"]]
+        upstream, repo = urlsplit(target["upstream_url"]).path.strip("/").split("/")
+        base = "nightshift-base-" + case["id"]
+        draft = case["draft_pr"]
+        assert draft == dict(fork_owner=envelope.OWNER, fork_repo=repo, base=base)
+        name = f"{envelope.OWNER}/{repo}"
+        parent = target["parent_sha"]
+        prefix = ("gh", "api", "--hostname", "github.com")
+        responses = {
+            prefix + (f"repos/{name}",): json.dumps({"full_name": name, "fork": True}),
+            prefix + (f"repos/{name}/branches/{base}",): json.dumps({"commit": {"sha": parent}}),
+            envelope._ROOT: str(tmp_path / "repo"), envelope._STATUS: "", envelope._HEAD: parent,
+        }
+        monkeypatch.setattr(subprocess, "run", lambda command, **_: SimpleNamespace(stdout=responses[command]))
+        fork = envelope._Fork(draft, request_data["deadline"])
+        assert fork.check_base(tmp_path / "repo")["sha"] == parent
+        with pytest.raises(ValueError, match="configured base"):
+            fork.api("/pulls", base="main", draft=True)
+        with pytest.raises(ValueError, match="approved fork owner"):
+            envelope._Fork(dict(draft, fork_owner=upstream), request_data["deadline"])
 
 
 def test_wrong_base(request_data, github):
