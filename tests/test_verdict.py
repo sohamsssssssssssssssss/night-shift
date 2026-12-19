@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from nightshift.runner import TrialSummary
@@ -26,10 +28,32 @@ def test_error_limit_precedes_failures() -> None:
     )
 
 
-@pytest.mark.parametrize("confidence", [0, 1, -0.1, 1.1, float("nan")])
-def test_invalid_policy_confidence(confidence: float) -> None:
-    with pytest.raises(ValueError, match="confidence"):
-        Policy(confidence=confidence)
+@pytest.mark.parametrize("field", ["max_rate", "confidence", "max_error_rate"])
+@pytest.mark.parametrize("value", [math.nextafter(0, 1), math.nextafter(1, 0)])
+def test_policy_just_inside_bounds(field: str, value: float) -> None:
+    assert getattr(Policy(**{field: value}), field) == value
+
+
+@pytest.mark.parametrize(
+    "field, interval",
+    [("max_rate", "(0, 1]"), ("confidence", "(0, 1)"), ("max_error_rate", "[0, 1]")],
+)
+@pytest.mark.parametrize("value", [math.nextafter(0, -1), math.nextafter(1, 2), math.nan])
+def test_policy_outside_bounds(field: str, interval: str, value: float) -> None:
+    with pytest.raises(ValueError) as exc:
+        Policy(**{field: value})
+    assert str(exc.value) == f"{field} must be in {interval}"
+
+
+@pytest.mark.parametrize("field, value", [("max_rate", 0), ("confidence", 0), ("confidence", 1)])
+def test_policy_open_endpoints(field: str, value: float) -> None:
+    with pytest.raises(ValueError, match=field):
+        Policy(**{field: value})
+
+
+@pytest.mark.parametrize("field, value", [("max_rate", 1), ("max_error_rate", 0), ("max_error_rate", 1)])
+def test_policy_closed_endpoints(field: str, value: float) -> None:
+    assert getattr(Policy(**{field: value}), field) == value
 
 
 def test_no_candidate_trials_after_reproduction() -> None:

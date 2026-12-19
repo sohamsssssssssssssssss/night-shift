@@ -15,6 +15,18 @@ class Decision(StrEnum):
     NEEDS_HUMAN = auto()
 
 
+def _require_range(
+    name: str, value: float, low: float, high: float, *, low_open: bool, high_open: bool
+) -> None:
+    # Require both comparisons to succeed so NaN is outside every interval.
+    lower_ok = value > low if low_open else value >= low
+    upper_ok = value < high if high_open else value <= high
+    if not (lower_ok and upper_ok):
+        left = "(" if low_open else "["
+        right = ")" if high_open else "]"
+        raise ValueError(f"{name} must be in {left}{low}, {high}{right}")
+
+
 @dataclass(frozen=True)
 class Policy:
     max_rate: float = 0.05
@@ -22,12 +34,9 @@ class Policy:
     max_error_rate: float = 0.10
 
     def __post_init__(self) -> None:
-        if not 0 < self.max_rate <= 1:
-            raise ValueError("max_rate must be in (0, 1]")
-        if not (self.confidence > 0 and self.confidence < 1):
-            raise ValueError("confidence must be in (0, 1)")
-        if not 0 <= self.max_error_rate <= 1:
-            raise ValueError("max_error_rate must be in [0, 1]")
+        _require_range("max_rate", self.max_rate, 0, 1, low_open=True, high_open=False)
+        _require_range("confidence", self.confidence, 0, 1, low_open=True, high_open=True)
+        _require_range("max_error_rate", self.max_error_rate, 0, 1, low_open=False, high_open=False)
 
 
 @dataclass(frozen=True)
