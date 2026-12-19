@@ -10,14 +10,15 @@ type Snapshot = {
   input: CaseInput;
   checkpoint: AgentWorkflowCheckpoint;
   workflowRunId: string;
+  runId: string;
   simulated: boolean;
 };
 
-export function saver(input: CaseInput): AgentWorkflowStreamEventHandler {
+export function saver(input: CaseInput, runId: string): AgentWorkflowStreamEventHandler {
   const dir = jobDirectory(input.job);
   return async ({ kind, checkpoint, workflowRunId }) => {
     if (kind !== 'workflow.checkpointed' || !checkpoint) return;
-    const data = JSON.stringify({ input, checkpoint, workflowRunId, simulated } satisfies Snapshot) + '\n';
+    const data = JSON.stringify({ input, checkpoint, workflowRunId, simulated, runId } satisfies Snapshot) + '\n';
     await mkdir(dir, { recursive: true });
     const target = join(dir, 'checkpoint.json');
     const temp = `${target}.${process.pid}.new`;
@@ -33,5 +34,5 @@ export async function load(job: string) {
   const saved: Snapshot = JSON.parse(await readFile(file, 'utf8'));
   if (saved.input.job !== job || !saved.checkpoint?.state) throw new Error('Invalid checkpoint');
   if (saved.simulated !== simulated) throw new Error('Executor changed since checkpoint');
-  return { input: caseInput(saved.input), checkpoint: saved.checkpoint };
+  return { runId: saved.runId, input: caseInput(saved.input), checkpoint: saved.checkpoint };
 }

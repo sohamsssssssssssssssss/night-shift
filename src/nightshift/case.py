@@ -1,6 +1,7 @@
 """Run or resume a baseline and a validated test-only patch."""
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -195,6 +196,19 @@ def _baseline(db: sqlite3.Connection, args: argparse.Namespace, executor: Execut
         return result
 
 
+def _patch_diff(sources: dict[str, Path], after: dict[str, str]) -> str:
+    lines = []
+    for name, text in after.items():
+        path = Path(name)
+        if path.suffix != '.py' or {'auth', '.ssh', '.tirion', '.aws'} & set(path.parts):
+            lines.append(f'Content omitted: {name}')
+            continue
+        before = sources[name].read_text(encoding='utf-8') if name in sources else ''
+        lines.extend(difflib.unified_diff(before.splitlines(), text.splitlines(),
+                                          f'a/{name}', f'b/{name}', lineterm=''))
+    return '\n'.join(lines)
+
+
 def _candidate_stage(db: sqlite3.Connection, args: argparse.Namespace, stage: StageRecord,
                      executor: Executor | None) -> dict:
     config = stage.config
@@ -216,7 +230,8 @@ def _candidate_stage(db: sqlite3.Connection, args: argparse.Namespace, stage: St
         validation, summary = _candidate(
             db, job, spec, sources, after, executor, config.hashseed_random
         )
-        result = {"validation": asdict(validation), "summary": asdict(summary)}
+        result = {"validation": asdict(validation), "summary": asdict(summary),
+                  "diff": _patch_diff(sources, after)}
         with db:
             db.execute("UPDATE stages SET candidate = ? WHERE job = ?", (json.dumps(result), job))
         return result
