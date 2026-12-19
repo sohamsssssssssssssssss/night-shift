@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { activities, report, snapshot, type Driver, type Progress, type State } from './night-case.ts';
 import { checkPlan } from './night-plan.ts';
 import { openWorker } from './night-worker.ts';
+import { sonarOverride } from './sonar-loop.ts';
 import { allocate, encode, evidence } from './run-log.ts';
 import { outputRoot, root } from './workflow.ts';
 
@@ -67,15 +68,18 @@ function configure(simulated: boolean) {
 async function summary(state: State) {
   const cases = [];
   for (const [i, row] of state.cases.entries()) {
-    const item = { ...row, test: state.plan.cases[i].test_id };
-    const db = join(outputRoot, 'state/crew', row.job, 'ledger.sqlite3');
+    const gate = row.sonar ?? (row.pr ? { pr: row.pr, status: 'UNAVAILABLE' as const, issues: [] } : undefined);
+    const item = { ...row, sonar: gate, test: state.plan.cases[i].test_id };
+    const job = row.revision_job && existsSync(join(outputRoot, 'state/crew', row.revision_job, 'ledger.sqlite3'))
+      ? row.revision_job : row.job;
+    const db = join(outputRoot, 'state/crew', job, 'ledger.sqlite3');
     if (!existsSync(db)) {
       cases.push(item);
       continue;
     }
-    const data = evidence(row.job);
-    const final = data.candidate ? await snapshot(row.job) : {};
-    cases.push(data.baseline ? { ...item, ...data, ...final } : item);
+    const data = evidence(job);
+    const final = data.candidate ? await snapshot(job) : {};
+    cases.push({ ...item, ...(data.baseline ? data : {}), ...final, ...sonarOverride(gate) });
   }
   return { cases, simulated: state.simulated, start: state.start, end: timestamp(), calls: state.calls };
 }
@@ -83,7 +87,7 @@ async function summary(state: State) {
 function next(state: State) {
   const active = state.cases.find(row => row.deadline !== undefined);
   if (active) return active;
-  const eligible = state.cases.filter((row, i) => !row.blocked && (!row.round ||
+  const eligible = state.cases.filter((row, i) => !row.blocked && row.sonar?.status !== 'ERROR' && (!row.round ||
     (row.decision === 'verified' && row.total < state.plan.cases[i].max_candidate_trials)));
   return eligible.sort((a, b) => a.round - b.round)[0];
 }

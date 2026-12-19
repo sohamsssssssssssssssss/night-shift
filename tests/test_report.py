@@ -52,16 +52,38 @@ def test_report_zone_and_midnight_rollover(monkeypatch):
 
 def test_generate_pr_report(tmp_path):
     summary = json.loads((DEMO / 'summary.json').read_text())
+    summary['simulated'] = False
     summary['cases'][0]['pr'] = 'https://github.com/team/project/pull/12'
     (tmp_path / 'summary.json').write_text(json.dumps(summary))
     (tmp_path / 'events.jsonl').write_text('')
-    with (patch('nightshift.sonar.project_key', return_value='team_project'),
-          patch('nightshift.sonar.quality_gate', return_value={'status': 'unavailable',
-                                                               'reason': 'offline'}) as gate,
+    with (patch('nightshift.sonar.quality_gate', return_value={'status': 'OK'}) as gate,
           patch('nightshift.sonar.open_issues', return_value={'issues': [{'message': 'a < b'}]}) as issues):
         out = generate(tmp_path)
     assert out == tmp_path / 'morning-report.html'
     gate.assert_called_once_with('team_project', pull_request='12')
     issues.assert_called_once_with('team_project', pull_request='12')
     html = out.read_text()
-    assert 'Draft PR #12' in html and 'unavailable: offline' in html and 'a &lt; b' in html
+    assert 'Draft PR #12' in html and 'Sonar gate: OK' in html and 'a &lt; b' in html
+
+
+def test_render_sonar_revision():
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    old = 'https://github.com/team/project/pull/12'
+    new = 'https://github.com/team/project/pull/13'
+    summary['cases'][0].update(pr=new, sonar_revisions=1,
+                               sonar_history=[{'pr': old, 'status': 'ERROR',
+                                               'issues': [{'message': 'fix < issue'}]}],
+                               sonar={'pr': new, 'status': 'OK', 'issues': []})
+    html = render(summary, [])
+    assert 'Draft PR #12</a> · Sonar gate: ERROR' in html
+    assert 'Draft PR #13</a> · Sonar gate: OK' in html
+    assert 'fix &lt; issue' in html and 'Sonar revision: attempted' in html
+
+
+def test_render_sonar_unavailable_preserves_statistical_verdict():
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    pr = 'https://github.com/team/project/pull/12'
+    summary['cases'][0].update(pr=pr, sonar={'pr': pr, 'status': 'UNAVAILABLE', 'issues': []})
+    html = render(summary, [])
+    assert 'Sonar gate: UNAVAILABLE · Sonar not confirmed' in html
+    assert 'VERIFIED 1' in html
