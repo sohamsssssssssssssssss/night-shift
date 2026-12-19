@@ -39,7 +39,8 @@ if (scenario === 'source') {
   if (task.includes('Sonar findings')) {
     assert.match(task, /python:S1/);
     assert.match(readFileSync(test, 'utf8'), /sorted\(shifts\(\)\)/);
-    appendFileSync(test, '\n# Sonar revision fixture\n');
+    appendFileSync(test, scenario === 'rejectrevision'
+      ? '\nimport pytest\npytest.skip("invalid revision")\n' : '\n# Sonar revision fixture\n');
   }
 }
 console.log(JSON.stringify({ status: 'success', exit_code: 0, final_text: 'Sorted shifts.', usage: { total_tokens: 12 } }));
