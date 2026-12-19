@@ -6,9 +6,11 @@ import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 
+import { SAFE_PATH } from '../src/engineer.ts';
+
 const demo = resolve('../samples/flaky-demo');
 const execute = promisify(execFile);
-const env = { ...process.env, NIGHTSHIFT_FAKE_EXECUTOR: '1', NIGHTSHIFT_FAKE_TIRION: resolve('test/fake-tirion.mjs') };
+const env = { ...process.env, PATH: SAFE_PATH, NIGHTSHIFT_FAKE_EXECUTOR: '1', NIGHTSHIFT_FAKE_TIRION: resolve('test/fake-tirion.mjs') };
 const cli = resolve('src/cli.ts');
 const target = 'tests/test_hash.py';
 

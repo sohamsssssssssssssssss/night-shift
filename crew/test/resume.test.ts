@@ -9,9 +9,11 @@ import test, { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import type { AgentWorkflowCheckpoint } from '@future-agi/omega-core';
 
+import { SAFE_PATH } from '../src/engineer.ts';
+
 const cli = resolve('src/cli.ts');
 const demo = resolve('../samples/flaky-demo');
-const env = { ...process.env, NIGHTSHIFT_FAKE_EXECUTOR: '1' };
+const env = { ...process.env, PATH: SAFE_PATH, NIGHTSHIFT_FAKE_EXECUTOR: '1' };
 const execute = promisify(execFile);
 
 function fixture(t: TestContext, patch: string) {

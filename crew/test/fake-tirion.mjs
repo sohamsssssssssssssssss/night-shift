@@ -10,6 +10,7 @@ assert.equal(value('--timeout'), '900');
 assert.equal(value('--prompt-permission-mode'), 'fail-on-ask');
 const state = process.env.TIRION_HOME;
 assert.equal(process.env.HOME, state);
+assert.equal(process.env.PATH, '/usr/bin:/bin:/usr/sbin:/sbin');
 assert.ok(state?.startsWith(resolve('../tirion-state-')));
 assert.ok(process.env.TIRION_SETTINGS_PATH);
 mkdirSync(resolve(state, 'workspaces'), { recursive: true });

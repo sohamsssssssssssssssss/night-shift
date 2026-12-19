@@ -10,6 +10,8 @@ import {
 } from '@future-agi/omega-core';
 import type { CaseInput } from './workflow.ts';
 
+export const SAFE_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+
 function tirionCommand() {
   const fake = process.env.NIGHTSHIFT_FAKE_TIRION;
   if (fake) {
@@ -58,7 +60,12 @@ async function runTirion(work: string, task: string, state: string) {
   const { command, args } = tirionCommand();
   const fake = Boolean(process.env.NIGHTSHIFT_FAKE_TIRION);
   // Keep Tirion's workspace discovery from climbing into the Night Shift checkout.
-  execFileSync('git', ['init', '--quiet', '--template='], { cwd: work, env: { PATH: process.env.PATH } });
+  try {
+    accessSync('/usr/bin/git', constants.F_OK | constants.X_OK);
+  } catch (cause) {
+    throw new Error('Git is missing or not executable at /usr/bin/git', { cause });
+  }
+  execFileSync('/usr/bin/git', ['init', '--quiet', '--template='], { cwd: work, env: { PATH: SAFE_PATH } });
   const home = process.env.TIRION_HOME || join(homedir(), '.tirion');
   const extraWritablePaths = [state];
   if (!fake) {
@@ -76,7 +83,7 @@ async function runTirion(work: string, task: string, state: string) {
     args: [...args, '-C', work, '-p', task, '--format', 'result-json', '--timeout', '900',
       '--prompt-permission-mode', 'fail-on-ask'],
     env: {
-      HOME: state, TIRION_HOME: state,
+      PATH: SAFE_PATH, HOME: state, TIRION_HOME: state,
       TIRION_SETTINGS_PATH: join(home, 'config', 'user-settings.toml'),
     }, timeoutMs: 900_000,
   });
