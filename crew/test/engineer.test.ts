@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 
-import { SAFE_PATH } from '../src/engineer.ts';
+import { buildEngineerPrompt, SAFE_PATH } from '../src/engineer.ts';
 
 const demo = resolve('../samples/flaky-demo');
 const execute = promisify(execFile);
@@ -31,6 +31,26 @@ async function run(t: TestContext, scenario: string) {
   const log = join(root, 'state/simulated-runs', JSON.parse(history[0]).runId);
   return { outcome: JSON.parse(stdout), record, calls, dir, job, engineer, history, env, log };
 }
+
+test('historical target prompt includes baseline evidence but not judge ground truth', () => {
+  const targetCase = {
+    test_id: 'trio/tests/test_scheduler_determinism.py::test_the_trio_scheduler_is_not_deterministic',
+    fix_sha: 'b83d5e2f47c986a107e87f1d3e9c62aeba55f549',
+    fix_diff: 'diff --git a/tests/test_order.py b/tests/test_order.py\n+    assert sorted(paths) == expected',
+  };
+  const prompt = buildEngineerPrompt(targetCase.test_id, {
+    passed: 30, failed: 10, errored: 0, skipped_existing: 0, total: 40,
+    failure_tail: 'AssertionError: unexpected traversal order',
+    ...targetCase,
+  });
+  assert.ok(prompt.includes(targetCase.test_id));
+  assert.ok(prompt.includes('"failed":10'));
+  assert.ok(prompt.includes('AssertionError: unexpected traversal order'));
+  assert.ok(!prompt.includes('fix_sha'));
+  assert.ok(!prompt.includes(targetCase.fix_sha.slice(0, 12)));
+  assert.ok(!prompt.includes('diff --git'));
+  assert.ok(!prompt.includes('assert sorted(paths)'));
+});
 
 test('collects replacement files without editing the target; resume reuses engineer.json', async t => {
   const original = readFileSync(join(demo, target));
