@@ -1,4 +1,4 @@
-import { engineerTool, patchPath, SAFE_PATH } from './engineer.ts';
+import { type ExitHandler, engineerTool, patchPath, SAFE_PATH } from './engineer.ts';
 import { execFile } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -10,11 +10,12 @@ import {
 } from '@future-agi/omega-core';
 
 const root = resolve(import.meta.dirname, existsSync(join(import.meta.dirname, '../../pyproject.toml')) ? '../..' : '../../..');
+export const outputRoot = process.env.NIGHTSHIFT_OUTPUT_ROOT || root;
 const execute = promisify(execFile);
 
 export function jobDirectory(job: string) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(job)) throw new Error('Invalid job ID');
-  return join(root, 'state', 'crew', job);
+  return join(outputRoot, 'state', 'crew', job);
 }
 
 function directory(value: string) {
@@ -33,6 +34,8 @@ export function caseInput(values: Record<string, unknown>) {
     if (typeof value !== 'string' || !value) throw new Error(`Missing ${name}`);
     return value;
   }
+  const pr = values.pr == null ? null : field('pr');
+  if (pr && !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr)) throw new Error('Invalid PR');
   const test = field('test');
   const image = field('image');
   if (!/^[\w./][\w./:+,@=\[\]-]*$/.test(test) || !/^[a-z0-9][\w./:@-]*$/.test(image)) {
@@ -40,7 +43,7 @@ export function caseInput(values: Record<string, unknown>) {
   }
   return {
     job: field('job'), repo: directory(field('repo')), patch: values.patch == null ? null : directory(field('patch')),
-    test, image, 'baseline-n': String(count(field('baseline-n'))),
+    test, image, pr, 'baseline-n': String(count(field('baseline-n'))),
     'candidate-n': String(count(field('candidate-n'))), 'hashseed-random': values['hashseed-random'] === true,
   };
 }
@@ -84,7 +87,7 @@ export const { workflow } = defineWorkflow({
   ],
 });
 
-export function runner(input: CaseInput, onEvent: AgentWorkflowStreamEventHandler) {
+export function runner(input: CaseInput, onEvent: AgentWorkflowStreamEventHandler, onExit: ExitHandler) {
   const tools = new ToolRegistry();
   const empty = { type: 'object', properties: {} };
   const patchSchema = { type: 'object', properties: { patch: { type: 'string' } }, required: ['patch'] };
@@ -96,7 +99,7 @@ export function runner(input: CaseInput, onEvent: AgentWorkflowStreamEventHandle
     ], Number(input['baseline-n'])),
   }));
   const dir = jobDirectory(input.job);
-  tools.register(engineerTool(input, dir));
+  tools.register(engineerTool(input, dir, onExit));
   tools.register(tool({
     name: auditor, description: 'Validate and test the patch', inputSchema: patchSchema,
     execute: ({ patch }: JsonObject) => {
