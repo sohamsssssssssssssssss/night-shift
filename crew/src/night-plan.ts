@@ -12,7 +12,10 @@ export type Plan = {
 };
 
 function keys(value: object, expected: string) {
-  if (!value || Object.keys(value).sort().join(' ') !== expected) throw new Error(`Expected ${expected}`);
+  const names = expected.split(' ');
+  if (!value || Object.keys(value).length !== names.length || !names.every(name => Object.hasOwn(value, name))) {
+    throw new Error(`Expected ${expected}`);
+  }
 }
 
 function positive(n: number) {

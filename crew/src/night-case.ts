@@ -5,7 +5,6 @@ import { promisify } from 'node:util';
 import { engineer, patchPath, SAFE_PATH, type ExitHandler } from './engineer.ts';
 import { inputFor, type NightCase, type Plan } from './night-plan.ts';
 import type { Activity } from './night-worker.ts';
-import { evidence } from './run-log.ts';
 import { jobDirectory, root } from './workflow.ts';
 
 export type Progress = {
@@ -23,6 +22,13 @@ const local = join(root, '.venv/bin/python');
 const python = existsSync(local) ? local : 'python3';
 const env = () => ({ ...process.env, PATH: `${SAFE_PATH}:/opt/homebrew/bin:/usr/local/bin`,
   PYTHONPATH: join(root, 'src') });
+
+export async function snapshot(job: string) {
+  const dir = jobDirectory(job);
+  const options = { cwd: root, env: { ...env(), NIGHTSHIFT_LOCK: join(dir, 'stage.lock') } };
+  const argv = ['-m', 'nightshift.night_stage', 'snapshot', join(dir, 'ledger.sqlite3'), job];
+  return JSON.parse((await execute(python, argv, options)).stdout);
+}
 
 export async function report(dir: string) {
   const { stdout } = await execute(python, ['-m', 'nightshift.report', dir], { cwd: root, env: env() });
@@ -43,8 +49,10 @@ export function activities(driver: Driver, item: NightCase, row: Progress): Acti
   async function guard(action: string) {
     if (driver.stopping()) throw new Error('Stopped');
     const request = { action, job, deadline, calls: state.calls, max_calls: state.plan.limits.max_tirion_calls,
-      repo: input.repo, patch, draft_pr: item.draft_pr };
-    const result = execute(python, ['-m', 'nightshift.envelope'], { cwd: root, env: env() });
+      draft_pr: item.draft_pr };
+    const result = execute(python, ['-m', 'nightshift.envelope'], {
+      cwd: root, env: { ...env(), NIGHTSHIFT_JOB_DIR: dir },
+    });
     result.child.stdin!.end(JSON.stringify(request));
     const response = JSON.parse((await result).stdout);
     if (!response.ok || Date.now() >= deadline) {
@@ -100,11 +108,9 @@ export function activities(driver: Driver, item: NightCase, row: Progress): Acti
   }));
   steps.push(activity('decide', async () => {
     const result = engineerResult();
-    const outcome = await stage('decide', result.status === 'ready' ? [] : ['--engineer-failed', result.reason]);
+    const outcome = result.status === 'ready' ? await snapshot(job) :
+      await stage('decide', ['--engineer-failed', result.reason]);
     Object.assign(row, outcome);
-    const { candidate, upper } = evidence(job);
-    row.total = candidate?.total ?? 0;
-    row.upper = upper;
     emit('verdict', { round, decision: row.decision, total: row.total, upper: row.upper });
   }));
   if (item.draft_pr && !round && !state.simulated) {

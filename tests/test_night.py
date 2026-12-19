@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from nightshift.ledger import open_ledger
+from nightshift.ledger import open_ledger, record_attempt
+from nightshift.night_stage import snapshot
 from nightshift.runner import _docker_binary, docker_available
 
 
@@ -53,6 +54,24 @@ def test_cumulative_replay(tmp_path):
     assert second['summary']['skipped_existing'] == 59
     assert cumulative(tmp_path, 61) == second
     assert stage(tmp_path, 'decide')['decision'] == 'verified'
+
+
+def test_partial_round_can_overturn_verification(tmp_path):
+    baseline(tmp_path)
+    cumulative(tmp_path, 59)
+    path = tmp_path / 'ledger.sqlite3'
+    first = snapshot(path, 'hash')
+    assert first['decision'] == 'verified'
+    with closing(open_ledger(path)) as db:
+        record_attempt(db, 1, 'candidate', 1, 0, 'passed', '1:candidate:case:59')
+        partial = snapshot(path, 'hash')
+        assert partial['upper'] < first['upper']
+        assert partial['candidate']['total'] == 60
+        record_attempt(db, 1, 'candidate', 0, 1, 'failed', '1:candidate:case:60')
+        final = snapshot(path, 'hash')
+        assert final['decision'] == 'rejected' and final['upper'] is None
+        assert db.execute('SELECT status FROM jobs').fetchone()[0] == 'rejected'
+        assert snapshot(path, 'hash') == final
 
 
 @pytest.mark.docker

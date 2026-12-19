@@ -2,7 +2,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeF
 import { basename, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
-import { activities, report, type Driver, type Progress, type State } from './night-case.ts';
+import { activities, report, snapshot, type Driver, type Progress, type State } from './night-case.ts';
 import { checkPlan } from './night-plan.ts';
 import { openWorker } from './night-worker.ts';
 import { allocate, encode, evidence } from './run-log.ts';
@@ -22,7 +22,16 @@ function atomic(path: string, value: string) {
 
 async function location() {
   if (Boolean(args.plan) === Boolean(args.resume)) throw new Error('Specify exactly one of --plan or --resume');
-  if (args.resume) return resolve(root, args.resume);
+  if (args.resume) {
+    const dir = resolve(root, args.resume);
+    const id = basename(dir);
+    if (!/^\d{8}-\d{6}$/.test(id)) throw new Error('Invalid run id');
+    for (const folder of ['runs', 'state/simulated-runs']) {
+      const canonical = resolve(outputRoot, folder, id);
+      if (dir === canonical) return canonical;
+    }
+    throw new Error('Invalid resume directory');
+  }
   const folder = join(outputRoot, args.simulate ? 'state/simulated-runs' : 'runs');
   const id = process.env.NIGHTSHIFT_RUN_ID ?? await allocate(folder);
   if (!/^\d{8}-\d{6}$/.test(id)) throw new Error('Invalid night id');
@@ -55,16 +64,19 @@ function configure(simulated: boolean) {
   process.env.NIGHTSHIFT_FAKE_TIRION ??= join(root, 'crew/test/night-tirion.mjs');
 }
 
-function summary(state: State) {
-  const cases = state.cases.map((row, i) => {
+async function summary(state: State) {
+  const cases = [];
+  for (const [i, row] of state.cases.entries()) {
     const item = { ...row, test: state.plan.cases[i].test_id };
-    try {
-      const data = evidence(row.job);
-      return data.baseline ? { ...item, ...data } : item;
-    } catch {
-      return item; // STOP may precede ledger creation.
+    const db = join(outputRoot, 'state/crew', row.job, 'ledger.sqlite3');
+    if (!existsSync(db)) {
+      cases.push(item);
+      continue;
     }
-  });
+    const data = evidence(row.job);
+    const final = data.candidate ? await snapshot(row.job) : {};
+    cases.push(data.baseline ? { ...item, ...data, ...final } : item);
+  }
   return { cases, simulated: state.simulated, start: state.start, end: timestamp(), calls: state.calls };
 }
 
@@ -159,15 +171,18 @@ async function run(dir: string, file: string) {
   } finally {
     clearInterval(timer);
     save();
-    atomic(join(dir, 'summary.json'), encode(summary(state)));
+    atomic(join(dir, 'summary.json'), encode(await summary(state)));
     await report(dir);
   }
 }
 
 async function main() {
   const dir = await location();
-  const privateDir = join(outputRoot, 'state/night', basename(dir));
-  if (!/^\d{8}-\d{6}$/.test(basename(dir)) || !existsSync(dir)) throw new Error('Invalid run directory');
+  const match = /^(\d{8})-(\d{6})$/.exec(basename(dir));
+  if (!match || !existsSync(dir)) throw new Error('Invalid run directory');
+  const date = Number(match[1]).toString().padStart(8, '0');
+  const time = Number(match[2]).toString().padStart(6, '0');
+  const privateDir = join(outputRoot, 'state/night', `${date}-${time}`);
   mkdirSync(privateDir, { recursive: true });
   const lock = new DatabaseSync(join(privateDir, 'driver.sqlite3'));
   try {

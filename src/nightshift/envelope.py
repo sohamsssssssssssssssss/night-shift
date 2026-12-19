@@ -3,6 +3,9 @@
 import hashlib
 import json
 import math
+import os
+import sqlite3
+from contextlib import closing
 import re
 import subprocess
 import sys
@@ -10,7 +13,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-from nightshift.case import _patch
+from nightshift.case import _digest, _load_stage, _patch
 from nightshift.validator import validate
 
 OWNER = "sohamsssssssssssssssss"
@@ -125,6 +128,24 @@ class _Fork:
         return pull["html_url"]
 
 
+def _evidence(job: str, publishing: bool) -> tuple[Path, dict[str, str]]:
+    # No caller-selected repository or patch paths on the JSON channel. Use
+    # the directory provisioned by crew and the baseline pinned in the ledger.
+    directory = Path(os.environ['NIGHTSHIFT_JOB_DIR']).resolve(strict=True)
+    if directory.name != job:
+        raise ValueError('job mismatch')
+    with closing(sqlite3.connect((directory / 'ledger.sqlite3').as_uri() + '?mode=ro', uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        stage = _load_stage(db, job)
+        repo = Path(stage.config.repo)
+        files = _validated(repo, directory / 'engineer/patch')
+        if publishing:
+            status = db.execute('SELECT status FROM jobs WHERE id = ?', (stage.job,)).fetchone()[0]
+            if stage.config.fake or status != 'verified' or stage.patch_key != _digest([files, 'cumulative']):
+                raise ValueError('publication requires the verified real patch')
+        return repo, files
+
+
 def check(request: dict) -> dict:
     try:
         action, deadline = request["action"], request["deadline"]
@@ -135,15 +156,16 @@ def check(request: dict) -> dict:
             return {"ok": True}
         if action not in ("patch", "publish"):
             raise ValueError("unknown envelope action")
-        repo = Path(request["repo"]).resolve(strict=True)
-        files = _validated(repo, Path(request["patch"]))
+        repo, files = _evidence(request['job'], action == 'publish')
         if action == "publish":
             fork = _Fork(request["draft_pr"], deadline)
             return {"ok": True, "pr": fork.publish(repo, files, request["job"])}
         _remaining(deadline)
         return {"ok": True}
-    except (ValueError, TypeError, KeyError, OSError, OverflowError, subprocess.SubprocessError) as error:
-        return {"ok": False, "reason": str(error)}
+    except (UnicodeError, OSError, sqlite3.Error, subprocess.SubprocessError):
+        return {'ok': False, 'reason': 'envelope evidence or publication unavailable'}
+    except (ValueError, TypeError, KeyError, OverflowError) as error:
+        return {'ok': False, 'reason': str(error)}
 
 
 if __name__ == "__main__":

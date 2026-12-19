@@ -21,7 +21,7 @@ The installed `@future-agi/omega-core` 1.5.0 tarball links to upstream docs but 
 
 Python's ledger is authoritative. The same baseline and patch digest, batch and indexed hash seeds are used on every replay. A file lock serializes surviving Python children with resumed stages. Rounds take up to 59 initial trials, then at most 20 additional trials per verified case in rotation, up to each cumulative cap. Each verdict uses the entire batch, not just the latest increment. `upper` is the one-sided 95% zero-failure bound. The driver exits early if nothing remains eligible. The global elapsed time includes downtime. Each dispatch also has a case timeout. Budget is reserved before each Tirion launch including retries; a killed launch still consumes budget.
 
-`events.jsonl` records step boundaries, rounds, heartbeats every 60 seconds, envelope refusals and recovery. `touch runs/<id>/STOP` drains the current step; remove STOP before resuming. SIGINT/SIGTERM save state and request the same drain. Interrupted runs may have more committed attempts than the last complete verdict. Finalization writes `summary.json` and runs `python -m nightshift.report` even on stop. See [crash drill](../scripts/pull-the-plug.md).
+`events.jsonl` records step boundaries, rounds, heartbeats every 60 seconds, envelope refusals and recovery. `touch runs/<id>/STOP` drains the current step; remove STOP before resuming. SIGINT/SIGTERM save state and request the same drain. Final reporting recomputes the verdict for validated candidates from committed attempts, including interrupted verification rounds. Finalization writes `summary.json` and runs `python -m nightshift.report` even on stop. See [crash drill](../scripts/pull-the-plug.md).
 
 ## Publication
 
