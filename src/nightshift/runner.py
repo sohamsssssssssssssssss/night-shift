@@ -1,15 +1,41 @@
 """Run isolated pytest trials and checkpoint each completed result."""
 
+import re
+import shutil
 import sqlite3
 import subprocess
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Literal, Protocol
+from uuid import uuid4
 
 from nightshift.ledger import record_attempt
+
+
+_IMAGE_COMPONENT = r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*"
+_IMAGE_REF = re.compile(
+    rf"(?:[a-z0-9]+(?:[.-][a-z0-9]+)*(?::[0-9]+)?/)?"
+    rf"(?:{_IMAGE_COMPONENT}/)*{_IMAGE_COMPONENT}"
+    r"(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})?"
+)
+_TEST_ID = re.compile(r"[A-Za-z0-9_./-]+(?:::[A-Za-z0-9_.-]+)*(?:\[[A-Za-z0-9_./,+@=-]+\])?")
+_CPUS = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+_MEMORY = re.compile(rf"{_CPUS.pattern}[kmg]?")
+
+
+def _resolve_repo(repo_dir: Path) -> Path:
+    try:
+        resolved = repo_dir.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ValueError("repo_dir must resolve to an existing directory") from exc
+    if not resolved.is_dir():
+        raise ValueError("repo_dir must resolve to an existing directory")
+    if re.search(r"[:\x00-\x1f\x7f]", str(resolved)):
+        raise ValueError("repo_dir contains characters unsafe in a Docker volume")
+    return resolved
 
 
 @dataclass(frozen=True)
@@ -29,6 +55,15 @@ class TrialSpec:
             raise ValueError("kind must be baseline or candidate")
         if self.n < 0:
             raise ValueError("n must be nonnegative")
+        if self.image.startswith("-") or not _IMAGE_REF.fullmatch(self.image):
+            raise ValueError("image must be a Docker image reference")
+        if self.test_id.startswith("-") or not _TEST_ID.fullmatch(self.test_id):
+            raise ValueError("test_id must be a safe pytest node ID")
+        if not _MEMORY.fullmatch(self.memory):
+            raise ValueError("memory must be a number with an optional k, m, or g suffix")
+        if not _CPUS.fullmatch(self.cpus):
+            raise ValueError("cpus must be a number")
+        object.__setattr__(self, "repo_dir", _resolve_repo(self.repo_dir))
 
 
 @dataclass(frozen=True)
@@ -64,8 +99,20 @@ def _quiet(argv: list[str]) -> bool:
     return result.returncode == 0
 
 
+@lru_cache(maxsize=1)
+def _docker_binary() -> str:
+    binary = shutil.which("docker")
+    if binary is None:
+        raise FileNotFoundError("Docker executable not found on PATH")
+    return str(Path(binary).resolve(strict=True))
+
+
 def docker_available() -> bool:
-    return _quiet(["docker", "version"])
+    try:
+        binary = _docker_binary()
+    except OSError:
+        return False
+    return _quiet([binary, "version"])
 
 
 def _tail(output: bytes | None) -> str:
@@ -73,31 +120,37 @@ def _tail(output: bytes | None) -> str:
 
 
 class DockerExecutor:
+    def __init__(self, spec: TrialSpec) -> None:
+        self._spec = spec
+        self._binary = _docker_binary()
+
     @staticmethod
     def argv(spec: TrialSpec) -> list[str]:
         return [
             "docker", "run", "--rm", "--network", "none",
             "--memory", spec.memory, "--cpus", spec.cpus,
-            "--read-only", "--tmpfs", "/tmp",
-            "-v", f"{spec.repo_dir.resolve()}:/work:ro", "-w", "/work",
+            "--read-only", "--tmpfs", "/scratch:rw,noexec,nosuid,size=256m",
+            "-e", "TMPDIR=/scratch", "-e", "PYTHONDONTWRITEBYTECODE=1",
+            "-v", f"{spec.repo_dir}:/work:ro", "-w", "/work",
             spec.image, "python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-            spec.test_id,
+            "--", spec.test_id,
         ]
 
     def run(self, argv: list[str], timeout_s: int) -> ExecResult:
-        with TemporaryDirectory() as directory:
-            cid = Path(directory) / "cid"
-            command = [*argv[:2], "--cidfile", str(cid), *argv[2:]]
-            try:
-                result = subprocess.run(command, capture_output=True, timeout=timeout_s)
-            except subprocess.TimeoutExpired as exc:
-                # subprocess.run kills the client, not the daemon's container.
-                if cid.exists():
-                    _quiet(["docker", "kill", cid.read_text().strip()])
-                return ExecResult(-1, _tail(exc.stdout), _tail(exc.stderr), True)
-            except OSError as exc:
-                return ExecResult(-1, "", str(exc)[-2000:], False)
-            return ExecResult(result.returncode, _tail(result.stdout), _tail(result.stderr), False)
+        expected = self.argv(self._spec)
+        if argv != expected:
+            raise ValueError("argv does not match the validated trial spec")
+        name = f"nightshift-{uuid4().hex}"
+        command = [self._binary, "run", "--name", name, *expected[2:]]
+        try:
+            result = subprocess.run(command, capture_output=True, timeout=timeout_s)
+        except subprocess.TimeoutExpired as exc:
+            # subprocess.run kills the client, not the daemon's container.
+            _quiet([self._binary, "kill", "--", name])
+            return ExecResult(-1, _tail(exc.stdout), _tail(exc.stderr), True)
+        except OSError as exc:
+            return ExecResult(-1, "", str(exc)[-2000:], False)
+        return ExecResult(result.returncode, _tail(result.stdout), _tail(result.stderr), False)
 
 
 def _outcome(result: ExecResult) -> str:
@@ -109,8 +162,6 @@ def _outcome(result: ExecResult) -> str:
 def run_trials(
     ledger: sqlite3.Connection, job_id: int, spec: TrialSpec, executor: Executor | None = None
 ) -> TrialSummary:
-    if executor is None:
-        executor = DockerExecutor()
     counts: Counter[str] = Counter()
     skipped = 0
     for i in range(spec.n):
@@ -121,6 +172,8 @@ def run_trials(
         if row is not None:
             skipped += 1
         else:
+            if executor is None:
+                executor = DockerExecutor(spec)
             started = datetime.now(timezone.utc).isoformat()
             outcome = _outcome(executor.run(DockerExecutor.argv(spec), spec.timeout_s))
             row = record_attempt(
