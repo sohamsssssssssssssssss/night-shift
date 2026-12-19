@@ -21,7 +21,7 @@ npm run crew -- run --job hash-demo --repo ../samples/flaky-demo \
 npm run crew -- resume --job hash-demo
 ```
 
-Omega saves the latest checkpoint, checkpoint history and SQLite trial ledger in `state/crew/<job>/` at the repository root. Keep the repo and patch unchanged for resume; use a new job ID for different inputs. The engineer step passes through the supplied patch. Python validates it and prints a deterministic verdict through the CLI. All decisions exit zero; infrastructure failures exit nonzero.
+Omega saves the latest checkpoint, checkpoint history and SQLite trial ledger in `state/crew/<job>/` at the repository root. Keep the repo and patch unchanged for resume; use a new job ID for different inputs. With `--patch`, the engineer passes through the supplied directory. Omit `--patch` to have Omega run signed-in Tirion from `PATH` in a fresh `engineer/work` copy. It saves replacement files in `engineer/patch` and reuses `engineer/engineer.json` on resume. A timeout or approval failure goes directly to `needs_human`. For a proposed patch, Python validates it and prints a deterministic verdict through the CLI. All decisions exit zero; infrastructure failures exit nonzero.
 
 Run `npm run build` and `npm test` in `crew/` to type-check and test recovery. The crash test sets `NIGHTSHIFT_FAKE_EXECUTOR=1` for its child processes only; simulated results are not evidence of a fix.
 

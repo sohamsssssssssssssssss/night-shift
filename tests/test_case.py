@@ -107,6 +107,27 @@ def test_stages(tmp_path: Path, capsys: pytest.CaptureFixture[str], patch: str, 
         main([*candidate[:-1], "60"], executor=fake)
 
 
+def test_engineer_evidence_and_escalation(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = tmp_path / "case.sqlite3"
+    common = ["--db", str(db), "--job", "demo"]
+    baseline = ["baseline", *common, "--repo", str(DEMO), "--test", TARGET, "--image", "img",
+                "--baseline-n", "3", "--hashseed-random", "--include-failure-tail"]
+
+    class Failures(FakeExecutor):
+        def run(self, argv: list[str], timeout_s: int) -> ExecResult:
+            code = super().run(argv, timeout_s).returncode
+            return ExecResult(code, "x" * 2500, f"trial {len(self.calls)}", False)
+
+    for worker in (Failures(tmp_path, 1, 1, 0), FakeExecutor(tmp_path)):
+        main(baseline, executor=worker)
+        tail = json.loads(capsys.readouterr().out)["failure_tail"]
+        assert len(tail) == 2000 and tail.endswith("trial 2")
+    main(["decide", *common, "--engineer-failed", "timeout"])
+    assert json.loads(capsys.readouterr().out)["decision"] == "needs_human"
+    with closing(open_ledger(db)) as conn:
+        assert list_jobs(conn)[0]["status"] == "needs_human"
+
+
 def test_stage_record_round_trip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     db = tmp_path / "case.sqlite3"
     main(["baseline", "--db", str(db), "--job", "demo", "--repo", str(DEMO),

@@ -182,10 +182,12 @@ def run_trials(
             trial = replace(spec, hashseed=i) if hashseed_random else spec
             worker = executor if executor is not None else DockerExecutor(trial)
             started = datetime.now(timezone.utc).isoformat()
-            outcome = _outcome(worker.run(DockerExecutor.argv(trial), trial.timeout_s))
+            result = worker.run(DockerExecutor.argv(trial), trial.timeout_s)
+            outcome = _outcome(result)
             row = record_attempt(
                 ledger, job_id, spec.kind, int(outcome == "passed"), int(outcome == "failed"),
                 outcome, key, started_at=started,
+                failure_tail="\n".join(filter(None, (result.stdout_tail, result.stderr_tail))),
             )
         counts[row["outcome"]] += 1
     return TrialSummary(counts["passed"], counts["failed"], counts["errored"], skipped, spec.n)
