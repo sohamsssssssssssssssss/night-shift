@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from nightshift.ledger import create_job, open_ledger, set_status
 from nightshift.runner import ExecResult, Executor, TrialSpec, TrialSummary, run_trials
 from nightshift.validator import Reason, Verdict, validate
-from nightshift.verdict import Outcome, decide
+from nightshift.verdict import Decision, Outcome, decide
 
 
 @dataclass(frozen=True)
@@ -165,7 +165,9 @@ class FakeExecutor:
 
     def run(self, argv: list[str], timeout_s: int) -> ExecResult:
         mount = argv[argv.index("-v") + 1]
-        return ExecResult(int(mount.endswith("/baseline:/work:ro")), "", "", False)
+        if mount.endswith("/baseline:/work:ro"):
+            return ExecResult(1, "Simulated baseline failure (no Docker output)", "", False)
+        return ExecResult(0, "", "", False)
 
 
 def _baseline(db: sqlite3.Connection, args: argparse.Namespace, executor: Executor | None) -> dict:
@@ -220,6 +222,13 @@ def _candidate_stage(db: sqlite3.Connection, args: argparse.Namespace, stage: St
         return result
 
 
+def _last_failure(db: sqlite3.Connection, job: str) -> str:
+    event = db.execute("""SELECT payload_json FROM events JOIN stages ON job_id = job
+                          WHERE name = ? AND type = 'baseline_failure'
+                          ORDER BY events.id DESC LIMIT 1""", (job,)).fetchone()
+    return json.loads(event[0])["tail"] if event else ""
+
+
 def _stage(args: argparse.Namespace, executor: Executor | None) -> dict:
     args.db = args.db.resolve()
     args.db.parent.mkdir(parents=True, exist_ok=True)
@@ -229,12 +238,18 @@ def _stage(args: argparse.Namespace, executor: Executor | None) -> dict:
             baseline TEXT, patch_key TEXT, candidate TEXT
         )""")
         if args.command == "baseline":
-            return _baseline(db, args, executor)
+            result = _baseline(db, args, executor)
+            if args.include_failure_tail:
+                result["failure_tail"] = _last_failure(db, args.job)
+            return result
         stage = _load_stage(db, args.job)
         if stage.baseline is None:
             raise ValueError("baseline not complete")
         if args.command == "candidate":
             return _candidate_stage(db, args, stage, executor)
+        if args.engineer_failed:
+            set_status(db, stage.job, Decision.NEEDS_HUMAN.value)
+            return asdict(Outcome(Decision.NEEDS_HUMAN, (args.engineer_failed,)))
         if stage.candidate is None:
             raise ValueError("candidate not complete")
         candidate = json.loads(stage.candidate)
@@ -254,6 +269,10 @@ def main(argv: list[str] | None = None, *, executor: Executor | None = None) -> 
         command.add_argument("--db", type=Path, required=True)
         if name != "run":
             command.add_argument("--job", required=True)
+        if name == "baseline":
+            command.add_argument("--include-failure-tail", action="store_true")
+        if name == "decide":
+            command.add_argument("--engineer-failed")
         if name in ("run", "baseline"):
             command.add_argument("--repo", type=Path, required=True)
             command.add_argument("--test", required=True)

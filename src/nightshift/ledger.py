@@ -89,6 +89,7 @@ def record_attempt(
     idempotency_key: str,
     *,
     started_at: str | None = None,
+    failure_tail: str = "",
     finished_at: str | None = None,
 ) -> sqlite3.Row:
     """Store a completed trial once, returning the first result on replay."""
@@ -107,6 +108,8 @@ def record_attempt(
         ).fetchone()
         if cursor.rowcount:
             _event(db, job_id, "attempt_recorded", attempt_id=row["id"])
+            if kind == "baseline" and outcome == "failed":
+                _event(db, job_id, "baseline_failure", tail=failure_tail[-2000:])
         return row
 
 

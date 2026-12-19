@@ -1,10 +1,11 @@
+import { engineerTool, patchPath } from './engineer.ts';
 import { execFile } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import {
   AgentWorkflowRunner, OmegaRuntime, ProviderRegistry, ToolRegistry,
-  defineWorkflow, inputStep, outputStep, tool, toolStep,
+  defineWorkflow, inputStep, outputStep, tool, toolStep, workflowEdge,
   type AgentWorkflowStreamEventHandler, type JsonObject,
 } from '@future-agi/omega-core';
 
@@ -38,7 +39,7 @@ export function caseInput(values: Record<string, unknown>) {
     throw new Error('Invalid test or image');
   }
   return {
-    job: field('job'), repo: directory(field('repo')), patch: directory(field('patch')),
+    job: field('job'), repo: directory(field('repo')), patch: values.patch == null ? null : directory(field('patch')),
     test, image, 'baseline-n': String(count(field('baseline-n'))),
     'candidate-n': String(count(field('candidate-n'))), 'hashseed-random': values['hashseed-random'] === true,
   };
@@ -68,10 +69,18 @@ export const { workflow } = defineWorkflow({
   id: 'night-shift-case', name: 'Night Shift case', steps: [
     inputStep(),
     toolStep(hunter, hunter, { arguments: {}, retry }),
-    toolStep(engineer, engineer, { arguments: { patch: '{{input.patch}}' } }),
+    toolStep(engineer, engineer, { arguments: { baseline: '{{nodes.hunter_baseline.content}}' } }),
     toolStep(auditor, auditor, { arguments: { patch: '{{nodes.engineer_patch.content.patch}}' }, retry }),
-    toolStep(verdict, verdict, { arguments: {}, retry }),
+    toolStep(verdict, verdict, { arguments: {
+      status: '{{nodes.engineer_patch.content.status}}', reason: '{{nodes.engineer_patch.content.reason}}',
+    }, retry }),
     outputStep(),
+  ],
+  edges: [
+    workflowEdge('input', hunter), workflowEdge(hunter, engineer),
+    workflowEdge(engineer, auditor, { condition: { path: 'output.content.status', equals: 'ready' } }),
+    workflowEdge(engineer, verdict, { condition: { path: 'output.content.status', equals: 'engineer_failed' } }),
+    workflowEdge(auditor, verdict), workflowEdge(verdict, 'final'),
   ],
 });
 
@@ -82,25 +91,27 @@ export function runner(input: CaseInput, onEvent: AgentWorkflowStreamEventHandle
   tools.register(tool({
     name: hunter, description: 'Reproduce baseline failures', inputSchema: empty,
     execute: () => python(input, 'baseline', [
-      '--repo', input.repo, '--test', input.test, '--image', input.image,
+      '--include-failure-tail', '--repo', input.repo, '--test', input.test, '--image', input.image,
       '--baseline-n', input['baseline-n'], ...(input['hashseed-random'] ? ['--hashseed-random'] : []),
     ], Number(input['baseline-n'])),
   }));
-  tools.register(tool({
-    name: engineer, description: 'Select the supplied patch', inputSchema: patchSchema,
-    execute: ({ patch }: JsonObject) => ({ patch }),
-  }));
+  const dir = jobDirectory(input.job);
+  tools.register(engineerTool(input, dir));
   tools.register(tool({
     name: auditor, description: 'Validate and test the patch', inputSchema: patchSchema,
     execute: ({ patch }: JsonObject) => {
-      if (patch !== input.patch) throw new Error('Unexpected patch');
+      if (patch !== (input.patch ?? patchPath(dir))) throw new Error('Unexpected patch');
       return python(input, 'candidate', ['--patch', patch, '--candidate-n', input['candidate-n']],
         Number(input['candidate-n']));
     },
   }));
   tools.register(tool({
-    name: verdict, description: 'Compute the deterministic verdict', inputSchema: empty,
-    execute: async () => ({ outcome: await python(input, 'decide', []) }),
+    name: verdict, description: 'Compute the deterministic verdict',
+    inputSchema: { type: 'object', properties: { status: { type: 'string' }, reason: { type: 'string' } } },
+    execute: async ({ status, reason }: JsonObject) => {
+      const args = status === 'engineer_failed' ? ['--engineer-failed', String(reason)] : [];
+      return { outcome: await python(input, 'decide', args) };
+    },
   }));
   const runtime = new OmegaRuntime({ tools, providers: new ProviderRegistry() });
   return new AgentWorkflowRunner({ runtime, agents: [], onEvent });
