@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nightshift.case import main
+from nightshift.case import StageConfig, StageRecord, _load_stage, main
 from nightshift.ledger import list_jobs, open_ledger
 from nightshift.runner import ExecResult, TrialSpec
 
@@ -105,6 +105,21 @@ def test_stages(tmp_path: Path, capsys: pytest.CaptureFixture[str], patch: str, 
         assert [job["status"] for job in list_jobs(conn)] == [expected]
     with pytest.raises(ValueError, match="inputs changed"):
         main([*candidate[:-1], "60"], executor=fake)
+
+
+def test_stage_record_round_trip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    db = tmp_path / "case.sqlite3"
+    main(["baseline", "--db", str(db), "--job", "demo", "--repo", str(DEMO),
+          "--test", TARGET, "--image", "img", "--baseline-n", "2", "--hashseed-random"],
+         executor=FakeExecutor(tmp_path, 1, 0))
+    baseline = capsys.readouterr().out.strip()
+    with closing(open_ledger(db)) as conn:
+        job, encoded = conn.execute("SELECT job, config FROM stages").fetchone()
+        digest = json.loads(encoded)[5]
+        config = StageConfig(str(DEMO), TARGET, "img", 2, True, digest, False)
+        expected = StageRecord(job, "demo", config, baseline, None, None)
+        assert _load_stage(conn, job) == expected
+        assert _load_stage(conn, "demo") == expected
 
 
 def test_interrupted_stages(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

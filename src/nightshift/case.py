@@ -7,7 +7,7 @@ import os
 import shutil
 import sqlite3
 from contextlib import closing
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, astuple, dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -26,6 +26,41 @@ class Case:
     baseline_n: int
     candidate_n: int
     hashseed_random: bool = False
+
+
+@dataclass(frozen=True)
+class StageConfig:
+    """Field order matches the JSON array stored in existing ledgers."""
+
+    repo: str
+    test: str
+    image: str
+    baseline_n: int
+    hashseed_random: bool
+    digest: str
+    fake: bool
+
+
+@dataclass(frozen=True)
+class StageRecord:
+    job: int
+    name: str
+    config: StageConfig
+    baseline: str | None
+    patch_key: str | None
+    candidate: str | None
+
+
+def _load_stage(db: sqlite3.Connection, job: int | str) -> StageRecord:
+    query = "SELECT * FROM stages WHERE job = ?" if isinstance(job, int) else (
+        "SELECT * FROM stages WHERE name = ?"
+    )
+    row = db.execute(query, (job,)).fetchone()
+    if row is None:
+        raise ValueError("baseline not complete")
+    fields = dict(row)
+    fields["config"] = StageConfig(*json.loads(fields["config"]))
+    return StageRecord(**fields)
 
 
 def _snapshot(repo: Path, work: Path, db_path: Path) -> Path:
@@ -83,7 +118,8 @@ def _job(db: sqlite3.Connection, repo: Path, test: str, key: str) -> int:
     )""")
     row = db.execute("SELECT job_id FROM case_jobs WHERE case_key = ?", (key,)).fetchone()
     if row is not None:
-        return row["job_id"]
+        job_id, = row
+        return job_id
     job = create_job(db, str(repo), test)
     with db:
         db.execute("INSERT INTO case_jobs VALUES (?, ?)", (key, job))
@@ -137,18 +173,19 @@ def _baseline(db: sqlite3.Connection, args: argparse.Namespace, executor: Execut
     with TemporaryDirectory(dir=args.db.parent) as temp:
         root = _snapshot(repo, Path(temp), args.db)
         spec = TrialSpec(root, args.test, args.image, args.baseline_n, "baseline", "case")
-        config = json.dumps([str(repo), args.test, args.image, args.baseline_n,
-                             args.hashseed_random, _digest(_contents(_files(root))),
-                             isinstance(executor, FakeExecutor)])
+        config = StageConfig(
+            str(repo), args.test, args.image, args.baseline_n, args.hashseed_random,
+            _digest(_contents(_files(root))), isinstance(executor, FakeExecutor),
+        )
         job = _job(db, repo, args.test, "crew:" + args.job)
         with db:
             db.execute("INSERT OR IGNORE INTO stages(job, name, config) VALUES (?, ?, ?)",
-                       (job, args.job, config))
-        row = db.execute("SELECT * FROM stages WHERE job = ?", (job,)).fetchone()
-        if row["config"] != config:
+                       (job, args.job, json.dumps(astuple(config))))
+        stage = _load_stage(db, job)
+        if stage.config != config:
             raise ValueError("baseline inputs changed; use a new job")
-        if row["baseline"] is not None:
-            return json.loads(row["baseline"])
+        if stage.baseline is not None:
+            return json.loads(stage.baseline)
         summary = run_trials(db, job, spec, executor, hashseed_random=args.hashseed_random)
         result = asdict(summary)
         with db:
@@ -156,25 +193,27 @@ def _baseline(db: sqlite3.Connection, args: argparse.Namespace, executor: Execut
         return result
 
 
-def _candidate_stage(db: sqlite3.Connection, args: argparse.Namespace, row: sqlite3.Row,
+def _candidate_stage(db: sqlite3.Connection, args: argparse.Namespace, stage: StageRecord,
                      executor: Executor | None) -> dict:
-    repo, test, image, _, randomize, digest, fake = json.loads(row["config"])
-    if fake != isinstance(executor, FakeExecutor):
+    config = stage.config
+    if config.fake != isinstance(executor, FakeExecutor):
         raise ValueError("executor changed; use a new job")
     after = _patch(args.patch.resolve(strict=True))
     key = _digest([after, args.candidate_n])
-    job = row["job"]
+    job = stage.job
     with TemporaryDirectory(dir=args.db.parent) as temp:
-        root = _snapshot(Path(repo), Path(temp), args.db)
+        root = _snapshot(Path(config.repo), Path(temp), args.db)
         sources = _files(root)
-        if _digest(_contents(sources)) != digest or row["patch_key"] not in (None, key):
+        if _digest(_contents(sources)) != config.digest or stage.patch_key not in (None, key):
             raise ValueError("candidate inputs changed; use a new job")
-        if row["candidate"] is not None:
-            return json.loads(row["candidate"])
-        spec = TrialSpec(root, test, image, args.candidate_n, "candidate", "case")
+        if stage.candidate is not None:
+            return json.loads(stage.candidate)
+        spec = TrialSpec(root, config.test, config.image, args.candidate_n, "candidate", "case")
         with db:
             db.execute("UPDATE stages SET patch_key = ? WHERE job = ?", (key, job))
-        validation, summary = _candidate(db, job, spec, sources, after, executor, randomize)
+        validation, summary = _candidate(
+            db, job, spec, sources, after, executor, config.hashseed_random
+        )
         result = {"validation": asdict(validation), "summary": asdict(summary)}
         with db:
             db.execute("UPDATE stages SET candidate = ? WHERE job = ?", (json.dumps(result), job))
@@ -191,19 +230,19 @@ def _stage(args: argparse.Namespace, executor: Executor | None) -> dict:
         )""")
         if args.command == "baseline":
             return _baseline(db, args, executor)
-        row = db.execute("SELECT * FROM stages WHERE name = ?", (args.job,)).fetchone()
-        if row is None or row["baseline"] is None:
+        stage = _load_stage(db, args.job)
+        if stage.baseline is None:
             raise ValueError("baseline not complete")
         if args.command == "candidate":
-            return _candidate_stage(db, args, row, executor)
-        if row["candidate"] is None:
+            return _candidate_stage(db, args, stage, executor)
+        if stage.candidate is None:
             raise ValueError("candidate not complete")
-        candidate = json.loads(row["candidate"])
+        candidate = json.loads(stage.candidate)
         check = candidate["validation"]
         validation = Verdict(check["ok"], tuple(Reason(**r) for r in check["reasons"]))
-        outcome = decide(validation, TrialSummary(**json.loads(row["baseline"])),
+        outcome = decide(validation, TrialSummary(**json.loads(stage.baseline)),
                          TrialSummary(**candidate["summary"]))
-        set_status(db, row["job"], outcome.decision.value)
+        set_status(db, stage.job, outcome.decision.value)
         return asdict(outcome)
 
 
