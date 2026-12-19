@@ -44,8 +44,25 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def resolve_ledger_path(path: str | Path) -> str:
+    """Accept SQLite's in-memory sentinel or a plain on-disk ledger path."""
+    raw = str(path)
+    if raw == ":memory:":
+        return raw
+    if raw.startswith("file:") or "?" in raw or "\x00" in raw:
+        raise ValueError("expected a plain ledger path, not a SQLite URI or invalid filename")
+    try:
+        resolved = Path(path).expanduser().resolve()
+        if resolved.suffix != ".sqlite3" or not resolved.parent.is_dir():
+            raise ValueError("expected a .sqlite3 path with an existing parent directory")
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("cannot resolve ledger path") from exc
+    return str(resolved)
+
+
 def open_ledger(path: str | Path) -> sqlite3.Connection:
-    db = sqlite3.connect(path, isolation_level="IMMEDIATE")
+    safe = resolve_ledger_path(path)
+    db = sqlite3.connect(safe, isolation_level="IMMEDIATE", uri=False)
     db.row_factory = sqlite3.Row
     try:
         db.execute("PRAGMA foreign_keys = ON")

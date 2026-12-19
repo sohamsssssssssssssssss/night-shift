@@ -1,6 +1,6 @@
 import { type ExitHandler, engineerTool, patchPath, SAFE_PATH } from './engineer.ts';
 import { execFile } from 'node:child_process';
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import {
@@ -51,7 +51,9 @@ export function caseInput(values: Record<string, unknown>) {
 export type CaseInput = ReturnType<typeof caseInput>;
 
 async function python(input: CaseInput, stage: string, args: string[], trials = 0): Promise<JsonObject> {
-  const db = join(jobDirectory(input.job), 'ledger.sqlite3');
+  const dir = jobDirectory(input.job);
+  if (stage === 'baseline') mkdirSync(dir, { recursive: true });
+  const db = join(dir, 'ledger.sqlite3');
   const local = join(root, '.venv', 'bin', 'python');
   const argv = ['-m', 'nightshift.case', stage, '--db', db, '--job', input.job, ...args];
   const { stdout } = await execute(existsSync(local) ? local : 'python3', argv, {

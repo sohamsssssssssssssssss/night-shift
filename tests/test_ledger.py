@@ -1,9 +1,11 @@
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 
+from nightshift.case import main as case_main
 from nightshift.ledger import (
     create_job,
     list_jobs,
@@ -12,6 +14,42 @@ from nightshift.ledger import (
     resume_pending,
     set_status,
 )
+from nightshift.runner_cli import main as runner_main
+
+
+def test_open_ledger_in_memory() -> None:
+    with closing(open_ledger(":memory:")) as db:
+        assert db.execute("PRAGMA database_list").fetchone()["file"] == ""
+
+
+def test_open_ledger_plain_path(tmp_path: Path) -> None:
+    path = tmp_path / "x.sqlite3"
+    with closing(open_ledger(path)) as db:
+        assert db.execute("PRAGMA database_list").fetchone()["file"] == str(path.resolve())
+
+
+@pytest.mark.parametrize("name", ["file:x.sqlite3?mode=rwc", "file:x.sqlite3", "x?.sqlite3",
+                                  "x\x00.sqlite3", "x.db", "missing/x.sqlite3"])
+def test_open_ledger_rejects_invalid_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError):
+        open_ledger(name)
+
+
+@pytest.mark.parametrize("cli", ["case", "runner"])
+def test_cli_reports_invalid_db(cli: str, monkeypatch: pytest.MonkeyPatch,
+                                capsys: pytest.CaptureFixture[str]) -> None:
+    db = ["--db", "file:x.sqlite3?mode=rwc"]
+    with pytest.raises(SystemExit) as exc:
+        if cli == "case":
+            case_main(["decide", *db, "--job", "demo"])
+        else:
+            monkeypatch.setattr(sys, "argv", ["runner_cli", *db, "--job", "1", "--repo", ".",
+                                             "--test", "test_a.py", "--image", "img", "-n", "1",
+                                             "--kind", "baseline", "--batch", "b1"])
+            runner_main()
+    assert exc.value.code == 2
+    assert "--db: expected a plain ledger path" in capsys.readouterr().err
 
 
 def test_replayed_attempt_returns_original(tmp_path: Path) -> None:
