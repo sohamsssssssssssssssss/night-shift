@@ -39,8 +39,10 @@ export async function snapshot(job: string) {
 
 export async function summarizeCase(row: Progress, test: string) {
   const gate = row.sonar ?? (row.pr ? { pr: row.pr, status: 'UNAVAILABLE' as const, issues: [] } : undefined);
-  const item = { ...row, sonar: gate, test };
   const job = row.sonar_history?.length && row.revision_job ? row.revision_job : row.job;
+  const record = join(jobDirectory(job), 'engineer/engineer.json');
+  const engineer_model = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')).engineer_model : undefined;
+  const item = { ...row, sonar: gate, test, engineer_model };
   if (!existsSync(join(jobDirectory(job), 'ledger.sqlite3'))) return { ...item, ...sonarOverride(gate) };
   const data = evidence(job);
   const final = data.candidate ? await snapshot(job) : {};
@@ -64,7 +66,8 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
   const { state, emit, save } = driver;
   const { round } = row;
   const job = round ? row.revision_job ?? row.job : row.job;
-  const input = inputFor(item, job);
+  const input = { ...inputFor(item, job),
+    engineer_model: state.plan.limits.engineer_model ?? state.plan.engineer_model };
   const dir = jobDirectory(job);
   const patch = patchPath(dir);
   const deadline = row.deadline!;

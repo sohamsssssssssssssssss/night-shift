@@ -8,8 +8,9 @@ import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { SAFE_PATH } from '../src/engineer.ts';
+import { checkPlan } from '../src/night-plan.ts';
 
-function fixture(t: TestContext, calls = 1, id = 'good') {
+function fixture(t: TestContext, calls = 1, id = 'good', model?: { provider_profile: string; base_model: string }) {
   const root = mkdtempSync(join(tmpdir(), 'night-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const plan = join(root, 'plan.json');
@@ -21,7 +22,7 @@ function fixture(t: TestContext, calls = 1, id = 'good') {
   writeFileSync(plan, JSON.stringify({
     cases: [{ id, repo_path: 'samples/flaky-demo', test_id: 'tests/test_hash.py', image: 'img',
       baseline_trials: 2, max_candidate_trials: 62, draft_pr: null }],
-    limits: { max_hours: 0.02, per_case_timeout_min: 1, max_tirion_calls: calls },
+    limits: { max_hours: 0.02, per_case_timeout_min: 1, max_tirion_calls: calls, engineer_model: model },
   }));
   const env = { ...process.env, PATH: SAFE_PATH, NIGHTSHIFT_OUTPUT_ROOT: root, NIGHTSHIFT_RUN_ID: runId,
     NIGHTSHIFT_FAKE_TIRION: resolve('test/fake-tirion.mjs') };
@@ -43,7 +44,7 @@ function fixture(t: TestContext, calls = 1, id = 'good') {
     }
     assert.fail(`Missing ${pattern}: ${existsSync(file) && events()}`);
   }
-  return { run, job, start, events, summary, waitFor };
+  return { plan, run, job, start, events, summary, waitFor };
 }
 
 function attempts(job: string) {
@@ -79,6 +80,34 @@ test('SIGKILL mid-case reclaims the Omega run, preserves trials and tightens the
   assert.equal(summary.cases[0].decision, 'verified');
   assert.ok(summary.cases[0].upper < 1 - 0.05 ** (1 / 59));
   assert.match(readFileSync(join(f.run, 'morning-report.html'), 'utf8'), /Simulated executor/);
+});
+
+test('passes the plan model to Tirion and shows it in the morning report', async t => {
+  const model = { provider_profile: 'chatgpt:work', base_model: 'team/gpt-6.2-sol' };
+  const f = fixture(t, 1, 'good', model);
+  assert.equal((await f.start().exit)[0], 0);
+  const engineer = join(f.job, 'engineer');
+  assert.deepEqual(JSON.parse(readFileSync(join(engineer, 'work/.pytest_cache/model.json'), 'utf8')), model);
+  assert.deepEqual(JSON.parse(readFileSync(join(engineer, 'engineer.json'), 'utf8')).engineer_model, model);
+  assert.match(readFileSync(join(f.run, 'morning-report.html'), 'utf8'),
+    /Engineer model: chatgpt:work\/team\/gpt-6\.2-sol/);
+});
+
+test('validates both night plan model fields at either level', t => {
+  const f = fixture(t);
+  const plan = JSON.parse(readFileSync(f.plan, 'utf8'));
+  const valid = { provider_profile: 'chatgpt', base_model: 'gpt-6.2-sol' };
+  for (const withModel of [
+    (engineer_model: unknown) => ({ ...plan, engineer_model }),
+    (engineer_model: unknown) => ({ ...plan, limits: { ...plan.limits, engineer_model } }),
+  ]) {
+    assert.doesNotThrow(() => checkPlan(withModel(valid)));
+    for (const field of Object.keys(valid)) {
+      for (const value of ['', 'contains space', 'trailing\n', 'x'.repeat(129), 42]) {
+        assert.throws(() => checkPlan(withModel({ ...valid, [field]: value })), /Invalid engineer_model/);
+      }
+    }
+  }
 });
 
 test('STOP finishes the current step and renders a resumable report', async t => {

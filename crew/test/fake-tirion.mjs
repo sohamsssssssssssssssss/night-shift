@@ -25,6 +25,9 @@ assert.match(task, /Simulated baseline failure/);
 
 const scenario = basename(resolve('../..')).split('-')[0];
 mkdirSync('.pytest_cache', { recursive: true });
+writeFileSync('.pytest_cache/model.json', JSON.stringify({
+  provider_profile: value('--build-provider-profile'), base_model: value('--build-base-model'),
+}));
 const calls = '.pytest_cache/calls';
 appendFileSync(calls, 'x');
 const count = readFileSync(calls, 'utf8').length;

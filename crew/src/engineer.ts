@@ -11,6 +11,9 @@ import {
 import type { CaseInput } from './workflow.ts';
 import type { SonarIssue } from './sonar-loop.ts';
 
+export type EngineerModel = { provider_profile: string; base_model: string };
+const defaultModel: EngineerModel = { provider_profile: 'chatgpt', base_model: 'gpt-6.2-sol' };
+type EngineerInput = CaseInput & { engineer_model?: EngineerModel };
 type Revision = { patch: string; issues: SonarIssue[] };
 
 export const SAFE_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
@@ -58,16 +61,16 @@ export type ExitHandler = ((exitCode: number, retry: boolean) => void) & {
   singleCall?: boolean;
 };
 
-async function supervise(work: string, task: string, onExit: ExitHandler) {
+async function supervise(work: string, task: string, onExit: ExitHandler, model: EngineerModel) {
   const state = await mkdtemp(join(dirname(work), 'tirion-state-'));
   try {
-    return await runTirion(work, task, state, onExit);
+    return await runTirion(work, task, state, onExit, model);
   } finally {
     await rm(state, { recursive: true, force: true });
   }
 }
 
-async function runTirion(work: string, task: string, state: string, onExit: ExitHandler) {
+async function runTirion(work: string, task: string, state: string, onExit: ExitHandler, model: EngineerModel) {
   const { command, args } = tirionCommand();
   const fake = Boolean(process.env.NIGHTSHIFT_FAKE_TIRION);
   // Keep Tirion's workspace discovery from climbing into the Night Shift checkout.
@@ -92,7 +95,8 @@ async function runTirion(work: string, task: string, state: string, onExit: Exit
   const profile = (timeoutMs: number) => createShellSubagentProfile({
     id: 'tirion-engineer', name: 'Tirion Engineer', command, cwd: work,
     args: [...args, '-C', work, '-p', task, '--format', 'result-json', '--timeout', '900',
-      '--prompt-permission-mode', 'fail-on-ask'],
+      '--prompt-permission-mode', 'fail-on-ask',
+      '--build-provider-profile', model.provider_profile, '--build-base-model', model.base_model],
     env: {
       PATH: SAFE_PATH, HOME: state, TIRION_HOME: state,
       TIRION_SETTINGS_PATH: join(home, 'config', 'user-settings.toml'),
@@ -175,7 +179,7 @@ export function patchPath(dir: string) {
   return join(dir, 'engineer', 'patch');
 }
 
-async function generate(input: CaseInput, dir: string, baseline: JsonObject, onExit: ExitHandler, revision?: Revision) {
+async function generate(input: EngineerInput, dir: string, baseline: JsonObject, onExit: ExitHandler, revision?: Revision) {
   const work = join(dir, 'engineer', 'work');
   if ((dir + sep).startsWith(input.repo + sep) || (input.repo + sep).startsWith(dir + sep)) {
     throw new Error('Repository and job directory must be separate');
@@ -190,7 +194,8 @@ async function generate(input: CaseInput, dir: string, baseline: JsonObject, onE
       await copyFile(join(revision.patch, name), target);
     }
   }
-  const result = await supervise(work, buildEngineerPrompt(input.test, baseline, revision?.issues), onExit);
+  const model = input.engineer_model ?? defaultModel;
+  const result = await supervise(work, buildEngineerPrompt(input.test, baseline, revision?.issues), onExit, model);
   const tirion = decode(result);
   let reason = failure(result, tirion);
   const after = reason ? before : await files(work);
@@ -205,10 +210,10 @@ async function generate(input: CaseInput, dir: string, baseline: JsonObject, onE
   await copy(work, patchPath(dir), changedFiles);
   const status = reason ? 'engineer_failed' : 'ready';
   return { status, reason, tirion, explanation: tirion.final_text ?? '', changedFiles, deleted,
-    tokens: tirion.usage ?? {}, exitCode: result.exitCode };
+    tokens: tirion.usage ?? {}, exitCode: result.exitCode, engineer_model: model };
 }
 
-export async function engineer(input: CaseInput, dir: string, baseline: JsonObject, onExit: ExitHandler,
+export async function engineer(input: EngineerInput, dir: string, baseline: JsonObject, onExit: ExitHandler,
   revision?: Revision): Promise<JsonObject> {
   if (input.patch) return { status: 'ready', patch: input.patch, reason: '' };
   const file = join(dir, 'engineer', 'engineer.json');

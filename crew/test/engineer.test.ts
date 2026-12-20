@@ -58,6 +58,9 @@ test('collects replacement files without editing the target; resume reuses engin
   assert.equal(outcome.decision, 'verified');
   assert.equal(calls, 1);
   assert.deepEqual(record.changedFiles, [target]);
+  const model = { provider_profile: 'chatgpt', base_model: 'gpt-6.2-sol' };
+  assert.deepEqual(record.engineer_model, model);
+  assert.deepEqual(JSON.parse(readFileSync(join(engineer, 'work/.pytest_cache/model.json'), 'utf8')), model);
   assert.equal(record.explanation, 'Sorted shifts.');
   assert.equal(record.tokens.total_tokens, 12);
   assert.deepEqual(readFileSync(join(engineer, 'patch', target)), readFileSync(join(demo, 'patches/sort', target)));

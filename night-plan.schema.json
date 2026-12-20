@@ -1,6 +1,18 @@
 {
   "type": "object", "additionalProperties": false, "required": ["cases", "limits"],
+  "$defs": {
+    "modelIdentifier": {"type": "string", "pattern": "^[A-Za-z0-9._/:-]{1,128}$", "not": {"pattern": "[^A-Za-z0-9._/:-]"}},
+    "engineerModel": {
+      "type": "object", "additionalProperties": false,
+      "required": ["provider_profile", "base_model"],
+      "properties": {
+        "provider_profile": {"$ref": "#/$defs/modelIdentifier"},
+        "base_model": {"$ref": "#/$defs/modelIdentifier"}
+      }
+    }
+  },
   "properties": {
+    "engineer_model": {"$ref": "#/$defs/engineerModel"},
     "cases": {
       "type": "array", "minItems": 1,
       "items": {
@@ -29,6 +41,7 @@
       "type": "object", "additionalProperties": false,
       "required": ["max_hours", "max_tirion_calls", "per_case_timeout_min"],
       "properties": {
+        "engineer_model": {"$ref": "#/$defs/engineerModel"},
         "max_hours": {"type": "number", "exclusiveMinimum": 0},
         "max_tirion_calls": {"type": "integer", "minimum": 0},
         "per_case_timeout_min": {"type": "number", "exclusiveMinimum": 0}
