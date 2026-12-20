@@ -1,0 +1,6 @@
+
+> night
+> node src/night.ts --plan night-plan-real.json
+
+Night 20261220-115814 · node PID 65072 · /Users/soham/night-shift/runs/20261220-115814
+/Users/soham/night-shift/runs/20261220-115814/morning-report.html
