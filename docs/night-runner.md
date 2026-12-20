@@ -25,12 +25,12 @@ Python's ledger is authoritative. The same baseline and patch digest, batch and 
 
 ## Judge
 
-After the judge is merged, run these commands from `~/night-shift`, replacing `RUN_ID` with the completed run ID. From another directory, use absolute paths to the Python executable and run directory. The judge finds `state/crew` from the run location; optional `--targets` and `--plan` JSON paths must stay inside that same checkout and relative overrides resolve there.
+After the judge is merged, run these commands from `~/night-shift`, replacing `RUN_ID` with the completed run ID. From another directory, use absolute paths for `PYTHONPATH`, the Python executable, and the run directory. For redacted job IDs, the judge uses the private run checkpoint at `state/night/<id>/checkpoint.json` to match the test ID to its job in `state/crew`; keep both directories with the run's checkout. Optional `--targets` and `--plan` JSON paths must stay inside that same checkout and relative overrides resolve there.
 
 ```sh
 cd ~/night-shift
-.venv/bin/python -m nightshift.judge runs/RUN_ID --upstream-root ~/ns-work/upstream --n 300 --executor docker
-.venv/bin/python -m nightshift.report runs/RUN_ID
+PYTHONPATH=src .venv/bin/python -m nightshift.judge runs/RUN_ID --upstream-root ~/ns-work/upstream --n 300 --executor docker
+PYTHONPATH=src .venv/bin/python -m nightshift.report runs/RUN_ID
 ```
 
 Keep the full-history clones and judge output private and separate from engineer checkouts. A rerun replaces each case's judge ledger; regenerating the report only reads `judge.json`. The comparison shows evidence, not a verdict that the fixes address the same root cause.
