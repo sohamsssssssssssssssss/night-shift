@@ -110,6 +110,8 @@ PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](htt
 - Drill draft PR anyio#1 was merged by hand on the fork by mistake; the base was reset to the parent commit. Night runs never merge.
 - Draft PRs initially targeted non-default fork branches, which Free-plan SonarQube Cloud does not analyze; fixed by targeting the fork default branch.
 
+`runs/` holds generated evidence (logs, reports) and is excluded from Sonar analysis; source code is fully analyzed.
+
 ## AI tools used
 
 | Tool | Role |
