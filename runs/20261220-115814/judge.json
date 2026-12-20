@@ -1,0 +1,145 @@
+{
+  "executor": "docker",
+  "cases": {
+    "tests/test_utils.py::test_echo_via_pager": {
+      "ours": {
+        "files": [
+          "tests/test_utils.py"
+        ],
+        "tests": {
+          "tests/test_utils.py": [
+            "test_echo_via_pager"
+          ]
+        },
+        "added": 45,
+        "removed": 23,
+        "status": "patch",
+        "trials": 12279,
+        "failures": 0,
+        "upper": 0.00024394224821756266,
+        "decision": "verified",
+        "pr": "https://github.com/sohamsssssssssssssssss/click/pull/1"
+      },
+      "maintainer": {
+        "files": [
+          "tests/test_utils.py"
+        ],
+        "tests": {
+          "tests/test_utils.py": [
+            "test_echo_via_pager"
+          ]
+        },
+        "added": 2,
+        "removed": 5,
+        "validator": {
+          "ok": true,
+          "reasons": []
+        },
+        "trials": 300,
+        "failures": 0,
+        "errors": 0,
+        "upper": 0.009936081944457708
+      },
+      "category": "shared temporary file",
+      "overlap": "same",
+      "diffs": {
+        "ours": "--- a/tests/test_utils.py\n+++ b/tests/test_utils.py\n@@ -1,5 +1,6 @@\n import os\n import pathlib\n+import shutil\n import stat\n import subprocess\n import sys\n@@ -7,11 +8,7 @@\n from contextlib import nullcontext\n from decimal import Decimal\n from fractions import Fraction\n-from functools import partial\n from io import StringIO\n-from pathlib import Path\n-from tempfile import tempdir\n-from unittest.mock import patch\n \n import pytest\n \n@@ -332,8 +329,7 @@\n         EchoViaPagerTest(\n             description=\"Exception in generator function argument\",\n             test_input=lambda: _test_gen_func_fails,\n-            # Because generator throws early on, the pager did not have\n-            # a chance yet to write the file.\n+            # Terminating the pager discards its buffered input.\n             expected_pager=\"\",\n             expected_stdout=\"\",\n             expected_stderr=\"\",\n@@ -341,7 +337,7 @@\n         ),\n         EchoViaPagerTest(\n             description=\"Exception in generator argument\",\n-            test_input=lambda: _test_gen_func_fails,\n+            test_input=lambda: _test_gen_func_fails(),\n             # Because generator throws early on, the pager did not have a\n             # chance yet to write the file.\n             expected_pager=\"\",\n@@ -380,8 +376,42 @@\n     ],\n )\n def test_echo_via_pager(monkeypatch, capfd, pager_cmd, test):\n-    monkeypatch.setitem(os.environ, \"PAGER\", pager_cmd)\n+    monkeypatch.setenv(\"PAGER\", pager_cmd)\n     monkeypatch.setattr(click._termui_impl, \"isatty\", lambda x: True)\n+\n+    pager_path = f\"/test-bin/{pager_cmd.strip()}\"\n+    pager = \"\"\n+    terminated = False\n+    waited = False\n+\n+    class PagerInput(StringIO):\n+        def close(self):\n+            nonlocal pager\n+            if not self.closed and not terminated:\n+                pager = self.getvalue()\n+            super().close()\n+\n+    class PagerProcess:\n+        def __init__(self, args, *, stdin, **kwargs):\n+            assert args == [pager_path]\n+            assert stdin == subprocess.PIPE\n+            self.stdin = PagerInput()\n+\n+        def terminate(self):\n+            nonlocal terminated\n+            assert not self.stdin.closed\n+            terminated = True\n+\n+        def wait(self):\n+            nonlocal waited\n+            assert self.stdin.closed\n+            waited = True\n+            return 0\n+\n+    monkeypatch.setattr(\n+        shutil, \"which\", lambda cmd: pager_path if cmd == pager_cmd.strip() else None\n+    )\n+    monkeypatch.setattr(subprocess, \"Popen\", PagerProcess)\n \n     test_input = test.test_input()\n     expected_pager = test.expected_pager\n@@ -391,21 +421,13 @@\n \n     check_raise = pytest.raises(expected_error) if expected_error else nullcontext()\n \n-    pager_out_tmp = Path(tempdir) / \"pager_out.txt\"\n-    pager_out_tmp.unlink(missing_ok=True)\n-    with pager_out_tmp.open(\"w\") as f:\n-        force_subprocess_stdout = patch.object(\n-            subprocess,\n-            \"Popen\",\n-            partial(subprocess.Popen, stdout=f),\n-        )\n-        with force_subprocess_stdout:\n-            with check_raise:\n-                click.echo_via_pager(test_input)\n-\n-    out, err = capfd.readouterr()\n-\n-    pager = pager_out_tmp.read_text()\n+    with check_raise:\n+        click.echo_via_pager(test_input)\n+\n+    out, err = capfd.readouterr()\n+\n+    assert waited\n+    assert terminated == (expected_error is RuntimeError)\n \n     assert pager == expected_pager, (\n         f\"Unexpected pager output in test case '{test.description}'\"\n",
+        "maintainer": "--- a/tests/test_utils.py\n+++ b/tests/test_utils.py\n@@ -9,8 +9,6 @@\n from fractions import Fraction\n from functools import partial\n from io import StringIO\n-from pathlib import Path\n-from tempfile import tempdir\n from unittest.mock import patch\n \n import pytest\n@@ -379,7 +377,7 @@\n         ),\n     ],\n )\n-def test_echo_via_pager(monkeypatch, capfd, pager_cmd, test):\n+def test_echo_via_pager(monkeypatch, capfd, pager_cmd, test, tmp_path):\n     monkeypatch.setitem(os.environ, \"PAGER\", pager_cmd)\n     monkeypatch.setattr(click._termui_impl, \"isatty\", lambda x: True)\n \n@@ -391,8 +389,7 @@\n \n     check_raise = pytest.raises(expected_error) if expected_error else nullcontext()\n \n-    pager_out_tmp = Path(tempdir) / \"pager_out.txt\"\n-    pager_out_tmp.unlink(missing_ok=True)\n+    pager_out_tmp = tmp_path / \"pager_out.txt\"\n     with pager_out_tmp.open(\"w\") as f:\n         force_subprocess_stdout = patch.object(\n             subprocess,\n"
+      }
+    },
+    "tests/test_from_thread.py::TestRunAsyncFromThread::[redacted]": {
+      "ours": {
+        "files": [
+          "tests/test_from_thread.py"
+        ],
+        "tests": {
+          "tests/test_from_thread.py": [
+            "TestRunAsyncFromThread.test_run_sync_from_thread_pooling"
+          ]
+        },
+        "added": 11,
+        "removed": 7,
+        "status": "patch",
+        "trials": 12268,
+        "failures": 0,
+        "upper": 0.00024416095029755115,
+        "decision": "verified",
+        "pr": "https://github.com/sohamsssssssssssssssss/anyio/pull/2"
+      },
+      "maintainer": {
+        "files": [
+          "tests/test_from_thread.py"
+        ],
+        "tests": {
+          "tests/test_from_thread.py": [
+            "TestRunAsyncFromThread.test_run_sync_from_thread_pooling"
+          ]
+        },
+        "added": 9,
+        "removed": 1,
+        "validator": {
+          "ok": false,
+          "reasons": [
+            {
+              "code": "ASSERT_COUNT_DROP",
+              "path": "tests/test_from_thread.py",
+              "detail": "TestRunAsyncFromThread.test_run_sync_from_thread_pooling: 1 to 0"
+            }
+          ]
+        },
+        "trials": 300,
+        "failures": 0,
+        "errors": 0,
+        "upper": 0.009936081944457708
+      },
+      "category": "thread shutdown timing",
+      "overlap": "same",
+      "diffs": {
+        "ours": "--- a/tests/test_from_thread.py\n+++ b/tests/test_from_thread.py\n@@ -41,18 +41,22 @@\n \n     def test_run_sync_from_thread_pooling(self):\n         async def main():\n-            thread_ids = set()\n+            workers = set()\n             for _ in range(5):\n-                thread_ids.add(await to_thread.run_sync(threading.get_ident))\n+                workers.add(await to_thread.run_sync(threading.current_thread))\n \n             # Expects that all the work has been done in the same worker thread\n-            assert len(thread_ids) == 1\n-            assert thread_ids.pop() != threading.get_ident()\n+            assert len(workers) == 1\n+            worker = workers.pop()\n+            assert worker.ident != threading.get_ident()\n             assert threading.active_count() == initial_count + 1\n-\n-        # The thread should not exist after the event loop has been closed\n+            return worker\n+\n         initial_count = threading.active_count()\n-        run(main, backend='asyncio')\n+        worker = run(main, backend='asyncio')\n+        # Loop shutdown signals the worker to exit but does not wait for it.\n+        worker.join(timeout=5)\n+        assert not worker.is_alive()\n         assert threading.active_count() == initial_count\n \n     async def test_run_async_from_thread_exception(self):\n",
+        "maintainer": "--- a/tests/test_from_thread.py\n+++ b/tests/test_from_thread.py\n@@ -1,4 +1,5 @@\n import threading\n+import time\n from concurrent.futures import CancelledError\n from contextlib import suppress\n \n@@ -53,7 +54,14 @@\n         # The thread should not exist after the event loop has been closed\n         initial_count = threading.active_count()\n         run(main, backend='asyncio')\n-        assert threading.active_count() == initial_count\n+\n+        for _ in range(10):\n+            if threading.active_count() == initial_count:\n+                return\n+\n+            time.sleep(0.1)\n+\n+        pytest.fail('Worker thread did not exit within 1 second')\n \n     async def test_run_async_from_thread_exception(self):\n         async def add(a, b):\n"
+      }
+    },
+    "trio/tests/test_scheduler_determinism.py::[redacted]": {
+      "ours": {
+        "files": [
+          "trio/tests/test_scheduler_determinism.py"
+        ],
+        "tests": {
+          "trio/tests/test_scheduler_determinism.py": [
+            "test_the_trio_scheduler_is_not_deterministic"
+          ]
+        },
+        "added": 13,
+        "removed": 4,
+        "status": "patch",
+        "trials": 12259,
+        "failures": 0,
+        "upper": 0.00024434018025662864,
+        "decision": "verified",
+        "pr": "https://github.com/sohamsssssssssssssssss/trio/pull/1"
+      },
+      "maintainer": {
+        "files": [
+          "trio/tests/test_scheduler_determinism.py"
+        ],
+        "tests": {},
+        "added": 1,
+        "removed": 1,
+        "validator": {
+          "ok": true,
+          "reasons": []
+        },
+        "trials": 300,
+        "failures": 0,
+        "errors": 0,
+        "upper": 0.009936081944457708
+      },
+      "category": "scheduler ordering",
+      "overlap": "same",
+      "diffs": {
+        "ours": "--- a/trio/tests/test_scheduler_determinism.py\n+++ b/trio/tests/test_scheduler_determinism.py\n@@ -1,3 +1,5 @@\n+from itertools import chain, repeat\n+\n import trio\n \n \n@@ -17,11 +19,18 @@\n     return tuple(trace)\n \n \n-def test_the_trio_scheduler_is_not_deterministic():\n-    # At least, not yet.  See https://github.com/python-trio/trio/issues/32\n+def test_the_trio_scheduler_is_not_deterministic(monkeypatch):\n+    async def trace_with_batch_flip(flip_at):\n+        # Start after Trio's startup batches. The five tracers then run in\n+        # ten consecutive batches, with one RNG decision per batch.\n+        draws = chain(repeat(0.75, flip_at), (0.25,), repeat(0.75))\n+        with monkeypatch.context() as patch:\n+            patch.setattr(trio._core._run._r, \"random\", draws.__next__)\n+            return await scheduler_trace()\n+\n     traces = []\n-    for _ in range(10):\n-        traces.append(trio.run(scheduler_trace))\n+    for flip_at in range(10):\n+        traces.append(trio.run(trace_with_batch_flip, flip_at))\n     assert len(set(traces)) == len(traces)\n \n \n",
+        "maintainer": "--- a/trio/tests/test_scheduler_determinism.py\n+++ b/trio/tests/test_scheduler_determinism.py\n@@ -6,7 +6,7 @@\n     trace = []\n \n     async def tracer(name):\n-        for i in range(10):\n+        for i in range(50):\n             trace.append((name, i))\n             await trio.sleep(0)\n \n"
+      }
+    }
+  }
+}
