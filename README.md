@@ -129,6 +129,10 @@ PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](htt
 - Python 3.14 from python.org lacked CA certificates. Sonar lookups failed until `Install Certificates` ran.
 - The log scrubber over-redacted public test names. The report now restores them from the private checkpoint while still masking credentials.
 - When the main model hit its limit, we tried the weaker free Nemotron model once. Its work was abandoned and redone on GPT-6.2 Sol.
+- We once took a local "Checks Passed" status for the SonarQube Cloud check. We now wait for the real `SonarCloud Code Analysis` GitHub check before merging.
+- Tirion's sandbox cannot run Omega or Docker inside it, so real night runs are started from a normal terminal; Tirion still runs headless as the engineer inside them.
+- Headless Tirion had no default model at first, so early runs failed to start. The engineer model is now pinned (PR [#20](https://github.com/sohamsssssssssssssssss/night-shift/pull/20)).
+- A Tirion PR for report polish ([#26](https://github.com/sohamsssssssssssssssss/night-shift/pull/26)) silently dropped the rule that turns a failed live Sonar gate into `NEEDS_HUMAN`. Review caught it before the evidence was regenerated, and the rule was restored with a test. Lesson: report- and verdict-adjacent diffs always get a human review.
 
 `runs/` holds generated evidence (logs, reports) and is excluded from Sonar analysis; source code is fully analyzed.
 
