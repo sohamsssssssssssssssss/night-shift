@@ -135,7 +135,11 @@ def _case(case: dict, index: int, comparison: str) -> str:
     if case.get('trials_needed'):
         rule += f" · target: {case['trials_needed']} passing trials"
     diff = escape(case.get('diff') or 'No patch recorded').replace('\n', '&#10;')
+    model = case.get('engineer_model')
+    model_line = (f"<p>Engineer model: {escape(model['provider_profile'])}/{escape(model['base_model'])}</p>"
+                  if model else '')
     return f"""<article id="case-{index}"><h2>{escape(case['test'])}</h2>
+{model_line}
 <p><strong>{escape(decision.upper())}</strong>Rule: {escape(rule)}</p>
 <p>Baseline: {_baseline(case.get('baseline', {}))}<br>
 Candidate: {_candidate(case.get('candidate'))}<br>

@@ -26,6 +26,13 @@ The outer session sandbox also restricted writes. Omega 1.5.0 defaults shell
 confinement to off, so the old policy alone does not establish which layer denied
 the original lock. The new policy explicitly requires confinement.
 
+## Model selection
+
+The headless sandbox cannot rely on saved model defaults or environment API keys.
+The engineer pins `chatgpt/gpt-6.2-sol`, which works with the existing ChatGPT
+sign-in. A night plan can override both values with `engineer_model` at the top
+level or under `limits`; the `limits` value wins if both are set.
+
 ## Grants
 
 - Writable: the work copy, Omega's private temporary directory and a fresh

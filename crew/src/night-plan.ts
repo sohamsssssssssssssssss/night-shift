@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { caseInput, root } from './workflow.ts';
+import type { EngineerModel } from './engineer.ts';
 
 export type NightCase = {
   id: string; repo_path: string; test_id: string; image: string;
@@ -8,7 +9,9 @@ export type NightCase = {
 };
 export type Plan = {
   cases: NightCase[];
-  limits: { max_hours: number; max_tirion_calls: number; per_case_timeout_min: number };
+  engineer_model?: EngineerModel;
+  limits: { max_hours: number; max_tirion_calls: number; per_case_timeout_min: number;
+    engineer_model?: EngineerModel };
 };
 
 function keys(value: object, expected: string) {
@@ -44,9 +47,22 @@ function checkCase(item: NightCase) {
   inputFor(item, item.id);
 }
 
+function checkModelOption(container: { engineer_model?: EngineerModel }, required: string) {
+  const hasModel = container != null && Object.hasOwn(container, 'engineer_model');
+  keys(container, hasModel ? `${required} engineer_model` : required);
+  if (!hasModel) return;
+  const model = container.engineer_model!;
+  keys(model, 'provider_profile base_model');
+  for (const value of [model.provider_profile, model.base_model]) {
+    if (typeof value !== 'string' || !/^[A-Za-z0-9._/:-]{1,128}$/.test(value)) {
+      throw new Error('Invalid engineer_model value');
+    }
+  }
+}
+
 export function checkPlan(plan: Plan) {
-  keys(plan, 'cases limits');
-  keys(plan.limits, 'max_hours max_tirion_calls per_case_timeout_min');
+  checkModelOption(plan, 'cases limits');
+  checkModelOption(plan.limits, 'max_hours max_tirion_calls per_case_timeout_min');
   positive(plan.limits.max_hours);
   positive(plan.limits.per_case_timeout_min);
   const calls = plan.limits.max_tirion_calls;
