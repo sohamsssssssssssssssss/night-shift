@@ -72,7 +72,7 @@ def test_generate_pr_report(tmp_path):
 
 
 @pytest.mark.parametrize(('simulated', 'recorded', 'live', 'expect_lookup', 'decision'), [
-    (False, 'UNAVAILABLE', 'ERROR', True, 'VERIFIED'),
+    (False, 'UNAVAILABLE', 'ERROR', True, 'NEEDS_HUMAN'),
     (False, 'UNAVAILABLE', 'OK', True, 'VERIFIED'),
     (False, 'UNAVAILABLE', 'UNAVAILABLE', True, 'VERIFIED'),
     (False, 'OK', 'ERROR', False, 'VERIFIED'),
@@ -95,8 +95,12 @@ def test_generate_fallback_for_unavailable_gate(tmp_path, simulated, recorded, l
         lookup.assert_called_once_with(url)
     else:
         lookup.assert_not_called()
-    assert f'{decision} 1' in html
-    assert ('Sonar gate failed on draft PR #12' in html) == (decision == 'NEEDS_HUMAN')
+    banner, _, case = html.partition('<article')
+    assert f'<strong>{decision} 1</strong>' in banner
+    assert f'<strong>{decision}</strong>' in case
+    if decision == 'NEEDS_HUMAN':
+        assert '<strong>VERIFIED 0</strong>' in banner
+    assert ('Sonar gate failed on draft PR #12' in case) == (decision == 'NEEDS_HUMAN')
     assert f'Draft PR #12</a> · Sonar gate: {live if expect_lookup else recorded}' in html
 
 
@@ -121,6 +125,17 @@ def test_render_sonar_unavailable_preserves_statistical_verdict():
     html = render(summary, [])
     assert 'Sonar gate: UNAVAILABLE · Sonar not confirmed' in html
     assert 'VERIFIED 1' in html
+
+
+@pytest.mark.parametrize('prefix', ['sqp_', 'sqa_', 'squ_', 'glpat-', 'AIza', 'hf_', 'ya29.', 'xapp-', 'npm_', 'pypi-'])
+def test_report_redacts_prefixed_credentials_in_diff(prefix):
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    fake = prefix + '0123456789abcdef' * 2 + '01234567'
+    name = 'test_a_normal_long_lowercase_test_function_name'
+    summary['cases'][0]['diff'] = f'+def {name}():\n+    print("{fake}")'
+    html = render(summary, [])
+    assert fake not in html
+    assert f'<pre>+def {name}():\n+    print(&quot;[redacted]&quot;)</pre>' in html
 
 
 def test_real_report_restores_public_evidence(tmp_path):

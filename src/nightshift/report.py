@@ -37,7 +37,10 @@ _ACTIONS = {
 
 
 _MASK = '[redacted]'
-_TOKEN = re.compile(r'(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA|eyJ|squ_)[\w.+/=-]+')
+_TOKEN = re.compile(
+    r'(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA|eyJ|sq[pau]_'
+    r'|glpat-|AIza|hf_|ya29\.|xapp-|npm_|pypi-)[\w.+/=-]+'
+)
 _OPAQUE = re.compile(r'[A-Za-z0-9+/=_-]{32,}')
 _CREDENTIAL = re.compile(
     r'\bbearer\s+\S|(?:authorization|password|secret|token|api[_-]?key)\b[\s\"\x27]*[:=]'
@@ -404,6 +407,9 @@ def generate(directory: Path) -> Path:
         live = sonar.inspect_pr(url)
         if live.get('status') in {'OK', 'ERROR'}:
             case['sonar'] = live
+        if live.get('status') == 'ERROR':
+            case['decision'] = 'needs_human'
+            case['reasons'] = [f'Sonar gate failed on draft PR #{coordinates[1]}']
     output = directory / 'morning-report.html'
     judge_path = directory / 'judge.json'
     judge = json.loads(judge_path.read_text(encoding='utf-8')) if judge_path.exists() else None
