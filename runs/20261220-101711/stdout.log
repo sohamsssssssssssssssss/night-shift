@@ -1,0 +1,5 @@
+
+> night
+> node src/night.ts --plan night-plan-drill.json
+
+Night 20261220-101711 · node PID 37971 · /Users/soham/night-shift/runs/20261220-101711

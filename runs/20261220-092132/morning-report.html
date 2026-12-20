@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Shift · Morning report</title>
+<style>
+:root {color-scheme: light dark; font: 105%/1.6 system-ui, sans-serif}
+body {max-width: 56rem; margin: auto; padding: 2rem 5%; overflow-wrap: anywhere}
+article, section {border-top: 1px solid #8888; margin-top: 2rem}
+pre {padding: 1rem; overflow: auto; background: #8882; font-size: .9rem}
+a {color: #1460a4} @media (prefers-color-scheme: dark) {a {color: #8ed5ff}}
+strong {display: inline-block; margin-right: 1rem}
+</style></head><body><h1>Night Shift · Morning report</h1>
+<p>2026-12-20 14:51:33 IST → 2026-12-20 14:52:51 IST · Real Docker executor · Cases: 1</p>
+<p><strong>VERIFIED 0</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 1</strong></p><h2>What needs Sam</h2><ul><li>Investigate · <a href="#case-0">tests/test_from_thread.py::TestRunAsyncFromThread::[redacted]</a></li></ul>
+<article id="case-0"><h2>tests/test_from_thread.py::TestRunAsyncFromThread::[redacted]</h2>
+<p><strong>NEEDS_HUMAN</strong>Rule: Tirion failed or needed approval</p>
+<p>Baseline: 3/150 failed · Clopper–Pearson 95% interval: 0.41%–5.73%<br>
+Candidate: Not run<br>
+Validator: Not run</p>
+<pre>No patch recorded</pre>
+<p>No draft PR · Sonar not applicable</p></article>
+<section><h2>Timeline</h2><ol><li>2026-12-20T09:22:50.833Z · [redacted] · engineer · tirion.exit {&quot;exitCode&quot;: 1, &quot;retry&quot;: false}</li></ol></section>
+<section><h2>Honest limits</h2>
+<p>Simulated trials illustrate the workflow; only a real executor tests the patch.
+The validator can miss dynamic aliases, indirect retries and semantic weakening.
+Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
+<footer>Night shift clocked out at 14:52 IST. Coffee is on you.</footer>
+</body></html>

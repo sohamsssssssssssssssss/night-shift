@@ -142,7 +142,7 @@ def test_real_plan_fork_bases(request_data, monkeypatch, tmp_path):
     for case in plan["cases"]:
         target = inventory[case["id"]]
         upstream, repo = urlsplit(target["upstream_url"]).path.strip("/").split("/")
-        base = "nightshift-base-" + case["id"]
+        base = {"click": "main", "anyio": "master", "trio": "main"}[repo]
         draft = case["draft_pr"]
         assert draft == dict(fork_owner=envelope.OWNER, fork_repo=repo, base=base)
         name = f"{envelope.OWNER}/{repo}"
@@ -157,7 +157,7 @@ def test_real_plan_fork_bases(request_data, monkeypatch, tmp_path):
         fork = envelope._Fork(draft, request_data["deadline"])
         assert fork.check_base(tmp_path / "repo")["sha"] == parent
         with pytest.raises(ValueError, match="configured base"):
-            fork.api("/pulls", base="main", draft=True)
+            fork.api("/pulls", base="master" if base == "main" else "main", draft=True)
         with pytest.raises(ValueError, match="approved fork owner"):
             envelope._Fork(dict(draft, fork_owner=upstream), request_data["deadline"])
 

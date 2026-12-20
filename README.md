@@ -107,6 +107,11 @@ Keep `state/night/<id>/` and `state/crew/<job>/` for recovery. Follow the [pull-
 
 PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](https://github.com/sohamsssssssssssssssss/night-shift/pull/6), and [#8](https://github.com/sohamsssssssssssssssss/night-shift/pull/8) were merged with failing Sonar gates. Their follow-ups [#2](https://github.com/sohamsssssssssssssssss/night-shift/pull/2), [#7](https://github.com/sohamsssssssssssssssss/night-shift/pull/7), and [#9](https://github.com/sohamsssssssssssssssss/night-shift/pull/9) fixed the respective failures. After #8, the [ruleset](https://github.com/sohamsssssssssssssssss/night-shift/rules/29987772) made the gate mandatory. Earlier exposed SonarQube tokens were revoked; the project now requires no Sonar token.
 
+- Drill draft PR anyio#1 was merged by hand on the fork by mistake; the base was reset to the parent commit. Night runs never merge.
+- Draft PRs initially targeted non-default fork branches, which Free-plan SonarQube Cloud does not analyze; fixed by targeting the fork default branch.
+
+`runs/` holds generated evidence (logs, reports) and is excluded from Sonar analysis; source code is fully analyzed.
+
 ## AI tools used
 
 | Tool | Role |

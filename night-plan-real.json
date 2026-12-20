@@ -10,7 +10,7 @@
       "draft_pr": {
         "fork_owner": "sohamsssssssssssssssss",
         "fork_repo": "click",
-        "base": "nightshift-base-click-parallel-pager"
+        "base": "main"
       }
     },
     {
@@ -23,7 +23,7 @@
       "draft_pr": {
         "fork_owner": "sohamsssssssssssssssss",
         "fork_repo": "anyio",
-        "base": "nightshift-base-anyio-worker-thread-pooling"
+        "base": "master"
       }
     },
     {
@@ -36,7 +36,7 @@
       "draft_pr": {
         "fork_owner": "sohamsssssssssssssssss",
         "fork_repo": "trio",
-        "base": "nightshift-base-trio-scheduler-order"
+        "base": "main"
       }
     }
   ],
