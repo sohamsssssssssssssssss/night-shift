@@ -198,7 +198,8 @@ async function plant(input: EngineerInput, dir: string, patch_file: string) {
   if ([...before.keys()].some(name => !after.has(name))) {
     throw new Error('File deletions cannot be represented by a replacement patch');
   }
-  const changedFiles = [...after.keys()].filter(name => before.get(name) !== after.get(name)).sort();
+  const changedFiles = [...after.keys()].filter(name => before.get(name) !== after.get(name))
+    .sort((a, b) => a.localeCompare(b));
   if (!changedFiles.length) throw new Error('Planted diff produced no replacement files');
   await copy(work, patchPath(dir), changedFiles);
   return { status: 'ready', reason: '', source: 'planted', patch_file, changedFiles };
