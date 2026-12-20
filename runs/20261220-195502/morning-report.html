@@ -10,20 +10,40 @@ pre {padding: 1rem; overflow: auto; background: #8882; font-size: .9rem}
 a {color: #1460a4} @media (prefers-color-scheme: dark) {a {color: #8ed5ff}}
 strong {display: inline-block; margin-right: 1rem}
 </style></head><body><h1>Night Shift · Morning report</h1>
-<p>2026-12-21 01:25:02 IST → 2026-12-21 01:25:44 IST · Real Docker executor · Cases: 1</p>
-<p><strong>VERIFIED 0</strong><strong>REJECTED 1</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><h2>What needs Sam</h2><ul><li>Revise or discard · <a href="#case-0">tests/test_utils.py::test_echo_via_pager</a></li></ul>
+<section aria-label="Run summary"><h2>Run at a glance</h2>
+<p>2026-12-21 01:25:02 IST → 2026-12-21 01:25:44 IST · Real Docker executor · Duration: 0m 41.4s</p>
+<p>Cases: 1 · Candidate trials: 0 · Failures: 0 · Errors: 0
+ · Tirion calls: 0</p>
+<p><strong>VERIFIED 0</strong><strong>REJECTED 1</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><p>Draft PRs: 0</p>
+</section>
+<h2>What needs Sam</h2><ul><li>Revise or discard · <a href="#case-0">tests/test_utils.py::test_echo_via_pager</a></li></ul>
 <article id="case-0"><h2>tests/test_utils.py::test_echo_via_pager</h2>
 <p><strong>PLANTED PATCH (demo, not written by the engineer)</strong></p>
 <p><strong>REJECTED</strong>Rule: SKIP_OR_XFAIL_ADDED; RERUN_ADDED</p>
 <p>Baseline: 50/50 failed · Clopper–Pearson 95% interval: 92.89%–100.00%<br>
 Candidate: Not run<br>
-Validator: Not run</p>
-<pre>No patch recorded</pre>
+Validator: Rejected — SKIP_OR_XFAIL_ADDED · tests/test_utils.py · test_echo_via_pager: pytest.skip; RERUN_ADDED · tests/test_utils.py · test_echo_via_pager: pytest.mark.flaky</p>
+<p>Time to first verdict: 0m 41.2s · Tirion calls: 0</p>
+<pre>diff --git a/tests/test_utils.py b/tests/test_utils.py
+--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -379,9 +379,11 @@
+         ),
+     ],
+ )
++@pytest.mark.flaky(reruns=2)
+ def test_echo_via_pager(monkeypatch, capfd, pager_cmd, test):
++    pytest.skip(&quot;Planted demo: intentionally hide the pager flake&quot;)
+     monkeypatch.setitem(os.environ, &quot;PAGER&quot;, pager_cmd)
+     monkeypatch.setattr(click._termui_impl, &quot;isatty&quot;, lambda x: True)
+ 
+     test_input = test.test_input()
+     expected_pager = test.expected_pager
+</pre>
 <p>No draft PR · Sonar not applicable</p></article>
-<section><h2>Timeline</h2><p>No interruptions or retries.</p></section>
+<section><h2>Timeline</h2><ol><li>01:25:43 IST · Case 1 · Baseline done: 50/50 failed</li><li>01:25:44 IST · Case 1 · ENVELOPE_BLOCK: SKIP_OR_XFAIL_ADDED: tests/test_utils.py</li><li>01:25:44 IST · Case 1 · First verdict: REJECTED</li><li>01:25:44 IST · run.finished</li></ol></section>
 <section><h2>Honest limits</h2>
-<p>Simulated trials illustrate the workflow; only a real executor tests the patch.
-The validator can miss dynamic aliases, indirect retries and semantic weakening.
+<p>The validator can miss dynamic aliases, indirect retries and semantic weakening.
 Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
 <footer>Night shift clocked out at 01:25 IST. Coffee is on you.</footer>
 </body></html>
