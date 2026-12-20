@@ -93,6 +93,14 @@ test('passes the plan model to Tirion and shows it in the morning report', async
     /Engineer model: chatgpt:work\/team\/gpt-6\.2-sol/);
 });
 
+test('records only numeric fields in engineer usage', async t => {
+  const f = fixture(t);
+  assert.equal((await f.start().exit)[0], 0);
+  const usage = f.events().trim().split('\n').map(line => JSON.parse(line))
+    .filter(row => row.event === 'engineer.usage');
+  assert.deepEqual(usage.map(row => row.data), [{ tokens: { total_tokens: 12 } }]);
+});
+
 test('validates both night plan model fields at either level', t => {
   const f = fixture(t);
   const plan = JSON.parse(readFileSync(f.plan, 'utf8'));

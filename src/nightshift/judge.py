@@ -70,11 +70,51 @@ class _MissingJob(ValueError):
     pass
 
 
+class _UnreadableCheckpoint(ValueError):
+    pass
+
+
+def _valid_checkpoint_progress(row: object) -> bool:
+    if not isinstance(row, dict):
+        return False
+    for key in ('job', 'revision_job'):
+        job = row.get(key)
+        if job not in (None, '[redacted]') and (not isinstance(job, str) or not _NAME.fullmatch(job)):
+            return False
+    validation = row.get('validation')
+    if validation is None:
+        return True
+    if not isinstance(validation, dict) or not isinstance(validation.get('ok'), bool):
+        return False
+    reasons = validation.get('reasons')
+    return validation['ok'] or (isinstance(reasons, list) and all(
+        isinstance(reason, dict) and all(isinstance(reason.get(key), str) for key in ('code', 'path', 'detail'))
+        for reason in reasons
+    ))
+
+
 def _checkpoint(run: Path) -> dict:
-    state = _child(run.parent.parent, 'state')
-    night = _child(state, 'night')
-    checkpoint = _child(_child(night, run.name), 'checkpoint.json')
-    return json.loads(checkpoint.read_text(encoding='utf-8'))
+    try:
+        state = _child(run.parent.parent, 'state')
+        night = _child(state, 'night')
+        checkpoint = _child(_child(night, run.name), 'checkpoint.json')
+        saved = json.loads(checkpoint.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        raise
+    except (OSError, ValueError, RecursionError) as error:
+        raise _UnreadableCheckpoint('checkpoint unreadable') from error
+    if not isinstance(saved, dict) or not isinstance(saved.get('plan'), dict):
+        raise _UnreadableCheckpoint('checkpoint unreadable: expected a plan object')
+    plans, progress = saved['plan'].get('cases'), saved.get('cases')
+    if not isinstance(plans, list) or not isinstance(progress, list) or len(plans) != len(progress):
+        raise _UnreadableCheckpoint('checkpoint unreadable: expected aligned case lists')
+    if any(not isinstance(plan, dict) or not isinstance(plan.get('test_id'), str)
+           or (plan.get('planted_patch') is not None and not isinstance(plan['planted_patch'], str))
+           for plan in plans):
+        raise _UnreadableCheckpoint('checkpoint unreadable: invalid planned case')
+    if not all(map(_valid_checkpoint_progress, progress)):
+        raise _UnreadableCheckpoint('checkpoint unreadable: invalid case progress')
+    return saved
 
 
 def _missing_job(run: Path, test: str) -> _MissingJob:
@@ -337,7 +377,7 @@ def main(argv: list[str] | None = None) -> None:
             if test in targets:
                 cases[summary_test] = _judge_case(run, args.upstream_root.expanduser().resolve(), case,
                                           targets[test], plans[test], args.n, executor)
-    except _MissingJob as error:
+    except (_MissingJob, _UnreadableCheckpoint) as error:
         parser.exit(1, f'{error}\n')
     output = _child(run, 'judge.json')
     output.write_text(json.dumps({'executor': args.executor, 'cases': cases}, indent=2) + '\n',

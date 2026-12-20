@@ -46,4 +46,4 @@ if (scenario === 'source') {
       ? '\nimport pytest\npytest.skip("invalid revision")\n' : '\n# Sonar revision fixture\n');
   }
 }
-console.log(JSON.stringify({ status: 'success', exit_code: 0, final_text: 'Sorted shifts.', usage: { total_tokens: 12 } }));
+console.log(JSON.stringify({ status: 'success', exit_code: 0, final_text: 'Sorted shifts.', usage: { total_tokens: 12, detail: 'do not publish', cached: false, nested: { count: 3 } } }));

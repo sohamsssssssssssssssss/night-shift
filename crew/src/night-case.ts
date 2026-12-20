@@ -70,6 +70,13 @@ const fetchSonar: SonarFetcher = async (pr, files, timeout) => {
   return JSON.parse((await result).stdout);
 };
 
+function emitEngineerUsage(emit: Driver['emit'], usage: unknown) {
+  if (!usage || typeof usage !== 'object' || Array.isArray(usage)) return;
+  const tokens = Object.fromEntries(Object.entries(usage).filter(([, value]) =>
+    typeof value === 'number' && Number.isFinite(value)));
+  if (Object.keys(tokens).length) emit('engineer.usage', { tokens });
+}
+
 export function activities(driver: Driver, item: NightCase, row: Progress, services: {
   fetchSonar?: SonarFetcher; publish?: (job: string) => Promise<{ pr: string }>;
 } = {}): Activity[] {
@@ -152,6 +159,7 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
     save();
     mkdirSync(revisionDir, { recursive: true });
     const original = await baseline();
+    const callsBefore = state.calls;
     const result = await engineer(input, revisionDir, original, Object.assign(
       (code: number, retry: boolean) => onExit(code, retry), {
         singleCall: true,
@@ -164,6 +172,10 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
           return Math.max(1, deadline - Date.now());
         },
       }), { patch, issues: gate.issues });
+    if (state.calls > callsBefore) {
+      const { tokens } = JSON.parse(readFileSync(join(revisionDir, 'engineer/engineer.json'), 'utf8'));
+      emitEngineerUsage(emit, tokens);
+    }
     if (result.status !== 'ready') return;
     await guard('step');
     await baseline(revisionJob);
@@ -201,11 +213,13 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
       emit('baseline.complete', { total: result.total, failed: result.failed });
     }),
     activity('engineer', async () => {
+      const callsBefore = state.calls;
       if (item.planted_patch) {
         await engineer({ ...input, planted_patch: plantedPatchPath(item.planted_patch) }, dir, {}, onExit);
       } else {
         await engineer(input, dir, await baseline(), onExit);
       }
+      if (state.calls > callsBefore) emitEngineerUsage(emit, engineerResult().tokens);
     }),
   ];
   steps.push(activity('candidate', async () => {
