@@ -6,6 +6,7 @@ import math
 import os
 import sqlite3
 from contextlib import closing
+from dataclasses import asdict
 import re
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from nightshift.case import _digest, _load_stage, _patch
-from nightshift.validator import validate
+from nightshift.validator import Verdict, validate
 
 OWNER = "sohamsssssssssssssssss"
 _ROOT = ("git", "rev-parse", "--show-toplevel")
@@ -27,6 +28,13 @@ def _remaining(deadline: float) -> float:
     if not math.isfinite(seconds) or seconds <= 0:
         raise ValueError("max_hours reached")
     return seconds
+
+
+class PatchRejected(ValueError):
+    def __init__(self, verdict: Verdict):
+        first = verdict.reasons[0]
+        super().__init__(f"{first.code}: {first.path}")
+        self.validation = asdict(verdict)
 
 
 def _validated(repo: Path, patch: Path) -> dict[str, str]:
@@ -45,8 +53,7 @@ def _validated(repo: Path, patch: Path) -> dict[str, str]:
     # Check even unchanged replacement paths, which validate normally skips.
     for result in (validate({}, dict.fromkeys(after, "")), validate(before, after)):
         if not result.ok:
-            reason = result.reasons[0]
-            raise ValueError(f"{reason.code}: {reason.path}")
+            raise PatchRejected(result)
     return after
 
 
@@ -162,6 +169,8 @@ def check(request: dict) -> dict:
             return {"ok": True, "pr": fork.publish(repo, files, request["job"])}
         _remaining(deadline)
         return {"ok": True}
+    except PatchRejected as error:
+        return {'ok': False, 'reason': str(error), 'validation': error.validation}
     except (UnicodeError, OSError, sqlite3.Error, subprocess.SubprocessError):
         return {'ok': False, 'reason': 'envelope evidence or publication unavailable'}
     except (ValueError, TypeError, KeyError, OverflowError) as error:

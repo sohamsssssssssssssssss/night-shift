@@ -1,0 +1,23 @@
+{
+  "cases": [
+    {
+      "id": "click-parallel-pager",
+      "repo_path": "/Users/soham/ns-work/plan/click-parallel-pager",
+      "test_id": "tests/test_utils.py::test_echo_via_pager",
+      "image": "ns-click-04ef3a6f473d",
+      "baseline_trials": 50,
+      "max_candidate_trials": 59,
+      "planted_patch": "demo/planted/click-retry.diff",
+      "draft_pr": {
+        "fork_owner": "sohamsssssssssssssssss",
+        "fork_repo": "click",
+        "base": "main"
+      }
+    }
+  ],
+  "limits": {
+    "max_hours": 0.25,
+    "max_tirion_calls": 0,
+    "per_case_timeout_min": 15
+  }
+}

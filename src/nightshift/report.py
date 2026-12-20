@@ -138,8 +138,10 @@ def _case(case: dict, index: int, comparison: str) -> str:
     model = case.get('engineer_model')
     model_line = (f"<p>Engineer model: {escape(model['provider_profile'])}/{escape(model['base_model'])}</p>"
                   if model else '')
+    badge = ('<p><strong>PLANTED PATCH (demo, not written by the engineer)</strong></p>'
+             if case.get('source') == 'planted' else '')
     return f"""<article id="case-{index}"><h2>{escape(case['test'])}</h2>
-{model_line}
+{badge}{model_line}
 <p><strong>{escape(decision.upper())}</strong>Rule: {escape(rule)}</p>
 <p>Baseline: {_baseline(case.get('baseline', {}))}<br>
 Candidate: {_candidate(case.get('candidate'))}<br>

@@ -21,6 +21,7 @@
         "properties": {
           "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$"},
           "repo_path": {"type": "string", "minLength": 1},
+          "planted_patch": {"type": "string", "minLength": 1, "description": "Repo-relative unified diff file inside the Night Shift checkout"},
           "test_id": {"type": "string", "minLength": 1},
           "image": {"type": "string", "minLength": 1},
           "baseline_trials": {"type": "integer", "minimum": 1, "maximum": 4294967296},

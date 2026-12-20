@@ -17,7 +17,7 @@ def test_mixed_report(monkeypatch):
     case = summary['cases'][0]
     case['baseline'] = {'failed': 3, 'total': 10}
     summary['cases'].extend([
-        {'test': '<script>alert(1)</script>', 'decision': 'rejected',
+        {'test': '<script>alert(1)</script>', 'decision': 'rejected', 'source': 'planted',
          'reasons': ['SKIP'], 'diff': '+ <script>', 'pr': 'javascript:alert(1)',
          'validation': {'ok': False, 'reasons': [
              {'code': 'SKIP', 'path': 'bad.py', 'detail': '<skip>'}]}},
@@ -32,6 +32,7 @@ def test_mixed_report(monkeypatch):
                  '21:06 IST. Coffee is on you.', 'Honest limits', 'Simulated executor'):
         assert item in html
     assert html.index('What needs Sam') < html.index('timeout') < html.index('<article')
+    assert html.count('PLANTED PATCH (demo, not written by the engineer)') == 1
     assert '<script>' not in html and 'javascript:' not in html and '<step>' not in html
     assert all(row['event'] in html for row in events)
     low, high = cp_interval(3, 10, 0.975)

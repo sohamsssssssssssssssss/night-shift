@@ -3,13 +3,16 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { engineer, patchPath, SAFE_PATH, type ExitHandler } from './engineer.ts';
-import { inputFor, type NightCase, type Plan } from './night-plan.ts';
+import { inputFor, plantedPatchPath, type NightCase, type Plan } from './night-plan.ts';
 import type { Activity } from './night-worker.ts';
 import { jobDirectory, root } from './workflow.ts';
 import { pollGate, shouldRevise, sonarOverride, type SonarFetcher, type SonarGate } from './sonar-loop.ts';
 import { evidence } from './run-log.ts';
 
+type RejectedValidation = { ok: false; reasons: { code: string; path: string; detail: string }[] };
+
 export type Progress = {
+  validation?: RejectedValidation;
   job: string; round: number; restart?: number; deadline?: number; decision?: string; reasons?: string[];
   total: number; pr?: string; blocked?: boolean; upper?: number;
   sonar?: SonarGate; sonar_history?: SonarGate[]; sonar_revisions?: number; sonar_until?: number;
@@ -22,7 +25,14 @@ export type Driver = {
   emit: (event: string, data?: object) => void; step: string; job: string;
 };
 
-class EnvelopeRefusal extends Error {}
+class EnvelopeRefusal extends Error {
+  validation?: RejectedValidation;
+
+  constructor(reason: string, validation?: RejectedValidation) {
+    super(reason);
+    this.validation = validation;
+  }
+}
 
 const execute = promisify(execFile);
 const local = join(root, '.venv/bin/python');
@@ -41,8 +51,8 @@ export async function summarizeCase(row: Progress, test: string) {
   const gate = row.sonar ?? (row.pr ? { pr: row.pr, status: 'UNAVAILABLE' as const, issues: [] } : undefined);
   const job = row.sonar_history?.length && row.revision_job ? row.revision_job : row.job;
   const record = join(jobDirectory(job), 'engineer/engineer.json');
-  const engineer_model = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')).engineer_model : undefined;
-  const item = { ...row, sonar: gate, test, engineer_model };
+  const { engineer_model, source } = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : {};
+  const item = { ...row, sonar: gate, test, engineer_model, source };
   if (!existsSync(join(jobDirectory(job), 'ledger.sqlite3'))) return { ...item, ...sonarOverride(gate) };
   const data = evidence(job);
   const final = data.candidate ? await snapshot(job) : {};
@@ -87,7 +97,7 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
     if (!response.ok || Date.now() >= deadline) {
       const reason = response.reason ?? 'deadline';
       emit('ENVELOPE_BLOCK', { action, reason });
-      throw new EnvelopeRefusal(reason);
+      throw new EnvelopeRefusal(reason, response.validation);
     }
     return response;
   }
@@ -190,17 +200,32 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
       const result = await baseline();
       emit('baseline.complete', { total: result.total, failed: result.failed });
     }),
-    activity('engineer', async () => { await engineer(input, dir, await baseline(), onExit); }),
+    activity('engineer', async () => {
+      if (item.planted_patch) {
+        await engineer({ ...input, planted_patch: plantedPatchPath(item.planted_patch) }, dir, {}, onExit);
+      } else {
+        await engineer(input, dir, await baseline(), onExit);
+      }
+    }),
   ];
   steps.push(activity('candidate', async () => {
-    if (engineerResult().status !== 'ready') return;
-    await guard('patch');
+    const resultRecord = engineerResult();
+    if (resultRecord.status !== 'ready') return;
+    try {
+      await guard('patch');
+    } catch (error) {
+      if (resultRecord.source !== 'planted' || !(error instanceof EnvelopeRefusal) || !error.validation) throw error;
+      row.validation = error.validation;
+      return;
+    }
     const result = await stage('candidate', ['--patch', patch, '--candidate-n', String(target), '--cumulative']);
     emit('candidate.complete', { target, skipped: result.summary.skipped_existing });
   }));
   steps.push(activity('decide', async () => {
     const result = engineerResult();
-    const outcome = result.status === 'ready' ? await snapshot(job) :
+    const outcome = row.validation ? {
+      decision: 'rejected', reasons: row.validation.reasons.map(reason => reason.code), total: 0,
+    } : result.status === 'ready' ? await snapshot(job) :
       await stage('decide', ['--engineer-failed', result.reason]);
     Object.assign(row, outcome);
     emit('verdict', { round, decision: row.decision, total: row.total, upper: row.upper });

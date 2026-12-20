@@ -1,10 +1,12 @@
-import { resolve } from 'node:path';
+import { realpathSync, statSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { caseInput, root } from './workflow.ts';
 import type { EngineerModel } from './engineer.ts';
 
 export type NightCase = {
   id: string; repo_path: string; test_id: string; image: string;
   baseline_trials: number; max_candidate_trials: number;
+  planted_patch?: string;
   draft_pr: null | { fork_owner: string; fork_repo: string; base: string };
 };
 export type Plan = {
@@ -31,8 +33,30 @@ export function inputFor(item: NightCase, job: string) {
     'hashseed-random': true });
 }
 
+export function plantedPatchPath(value: string) {
+  const invalid = () => new Error('Invalid planted_patch: expected a repo-relative file inside the checkout');
+  if (typeof value !== 'string' || !value || isAbsolute(value) || /[\r\n\0]/.test(value)) throw invalid();
+  const checkout = realpathSync(root);
+  const inside = (path: string) => {
+    const rel = relative(checkout, path);
+    return rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  };
+  const path = resolve(checkout, value);
+  if (!inside(path)) throw invalid();
+  try {
+    const file = realpathSync(path);
+    if (inside(file) && statSync(file).isFile()) return file;
+  } catch {
+    // Missing or inaccessible files are invalid plan inputs.
+  }
+  throw invalid();
+}
+
 function checkCase(item: NightCase) {
-  keys(item, 'baseline_trials draft_pr id image max_candidate_trials repo_path test_id');
+  const hasPatch = item != null && Object.hasOwn(item, 'planted_patch');
+  const required = 'baseline_trials draft_pr id image max_candidate_trials repo_path test_id';
+  keys(item, hasPatch ? `${required} planted_patch` : required);
+  if (hasPatch) plantedPatchPath(item.planted_patch!);
   if (typeof item.id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/.test(item.id)) {
     throw new Error('Invalid case id');
   }
