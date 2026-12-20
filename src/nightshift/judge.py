@@ -53,9 +53,10 @@ def _check_file(name: str) -> None:
 
 def _job(case: dict) -> str | None:
     for field in ('job', 'revision_job'):
-        if case.get(field) is not None:
+        if case.get(field) not in (None, '[redacted]'):
             _checked(case[field], _NAME, field)
-    return case.get('revision_job' if case.get('sonar_history') else 'job')
+    job = case.get('revision_job' if case.get('sonar_history') else 'job')
+    return None if job == '[redacted]' else job
 
 
 def _child(root: Path, name: str) -> Path:
@@ -63,6 +64,67 @@ def _child(root: Path, name: str) -> Path:
     if path.parent != root or name in {'', '.', '..'} or path.is_symlink():
         raise ValueError(f'Expected a single directory name: {name!r}')
     return path
+
+
+class _MissingJob(ValueError):
+    pass
+
+
+def _checkpoint(run: Path) -> dict:
+    state = _child(run.parent.parent, 'state')
+    night = _child(state, 'night')
+    checkpoint = _child(_child(night, run.name), 'checkpoint.json')
+    return json.loads(checkpoint.read_text(encoding='utf-8'))
+
+
+def _missing_job(run: Path, test: str) -> _MissingJob:
+    return _MissingJob(f'No crew job found for case {test!r} in run {run.name!r}')
+
+
+def _resolve_job(run: Path, case: dict) -> str:
+    job = _job(case)
+    if job is not None:
+        return job
+
+    state = _child(run.parent.parent, 'state')
+    crew = _child(state, 'crew')
+    test = case['test']
+    try:
+        saved = _checkpoint(run)
+        # The driver stores progress in the same order as the checkpoint's plan.
+        for item, progress in zip(saved['plan']['cases'], saved['cases'], strict=True):
+            if item['test_id'] != test:
+                continue
+            job = _job(progress)
+            if job is not None:
+                directory = _child(crew, job)
+                if directory in crew.iterdir() and directory.is_dir():
+                    return job
+    except FileNotFoundError:
+        pass
+    raise _missing_job(run, test)
+
+
+def _summary_cases(run: Path) -> list[tuple[str, dict]]:
+    cases = _read(run, Path('summary.json'))['cases']
+    redacted = next((case['test'] for case in cases if '[redacted]' in case['test']), None)
+    if redacted is None:
+        return [(case['test'], case) for case in cases]
+    try:
+        planned = _checkpoint(run)['plan']['cases']
+    except FileNotFoundError:
+        raise _missing_job(run, redacted) from None
+    if len(cases) != len(planned):
+        raise _missing_job(run, redacted)
+    # The runner emits summary rows in plan order. Require all visible text to agree.
+    restored = []
+    for case, item in zip(cases, planned, strict=True):
+        test = case['test']
+        pattern = '.+'.join(map(re.escape, test.split('[redacted]')))
+        if not re.fullmatch(pattern, item['test_id']):
+            raise _missing_job(run, test)
+        restored.append((test, {**case, 'test': item['test_id']}))
+    return restored
 
 
 def _fix(clone: Path, target: dict) -> tuple[dict[str, str], dict[str, str]]:
@@ -219,7 +281,7 @@ def _replay(directory: Path, repo: Path, plan: dict, before: dict[str, str], aft
 def _judge_case(run: Path, upstream: Path, case: dict, target: dict, plan: dict,
                 n: int, executor: FakeExecutor | None) -> dict:
     _check_target(target)
-    job = _job(case)
+    job = _resolve_job(run, case)
     clone = _child(upstream, target['repo'])
     location = _child(run, 'judge')
     directory = _child(location, target['id'])
@@ -269,11 +331,14 @@ def main(argv: list[str] | None = None) -> None:
     plans = {row['test_id']: row for row in _read(checkout, args.plan)['cases']}
     executor = FakeExecutor() if args.executor == 'fake' else None
     cases = {}
-    for case in _read(run, Path('summary.json'))['cases']:
-        test = case['test']
-        if test in targets:
-            cases[test] = _judge_case(run, args.upstream_root.expanduser().resolve(), case,
-                                      targets[test], plans[test], args.n, executor)
+    try:
+        for summary_test, case in _summary_cases(run):
+            test = case['test']
+            if test in targets:
+                cases[summary_test] = _judge_case(run, args.upstream_root.expanduser().resolve(), case,
+                                          targets[test], plans[test], args.n, executor)
+    except _MissingJob as error:
+        parser.exit(1, f'{error}\n')
     output = _child(run, 'judge.json')
     output.write_text(json.dumps({'executor': args.executor, 'cases': cases}, indent=2) + '\n',
                       encoding='utf-8')

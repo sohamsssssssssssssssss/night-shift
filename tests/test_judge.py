@@ -95,8 +95,8 @@ def test_reject_json_outside_checkout(tmp_path):
             _read(root, path)
 
 
-@pytest.mark.parametrize('no_patch', [False, True])
-def test_fake_judge_and_report(tmp_path, monkeypatch, no_patch):
+@pytest.mark.parametrize('mode', ['patch', 'no_patch', 'redacted', 'missing'])
+def test_fake_judge_and_report(tmp_path, monkeypatch, capsys, mode):
     upstream = tmp_path / 'upstream/example'
     repo = tmp_path / 'parent'
     write(upstream, FILE, PARENT)
@@ -128,10 +128,20 @@ def test_fake_judge_and_report(tmp_path, monkeypatch, no_patch):
                     'candidate': {'total': 100, 'failed': 0, 'passed': 100, 'errored': 0}},
                    {'test': 'unmatched'},
                ]}
+    if mode == 'redacted':
+        write(tmp_path, 'state/night/fixture/checkpoint.json', json.dumps({
+            'plan': {'cases': [{'test_id': TEST}, {'test_id': 'unmatched'}]},
+            'cases': [summary['cases'][0].copy(), {'job': 'other'}],
+        }))
+        summary['cases'][0]['test'] = f'{FILE}::[redacted]'
+    if mode in {'redacted', 'missing'}:
+        summary['cases'][0].update(job='[redacted]', revision_job='[redacted]')
     write(run, 'summary.json', json.dumps(summary))
     write(run, 'events.jsonl', '')
-    write(tmp_path, 'state/crew/original/engineer/patch/tests/unused.py', 'assert False\n')
-    if not no_patch:
+    if mode != 'missing':
+        write(tmp_path, 'state/crew/original/engineer/patch/tests/unused.py', 'assert False\n')
+    no_patch = mode == 'no_patch'
+    if mode in {'patch', 'redacted'}:
         write(tmp_path, f'state/crew/revision/engineer/patch/{FILE}', PARENT.replace('list', 'sorted'))
     elsewhere = tmp_path / 'elsewhere'
     elsewhere.mkdir()
@@ -139,13 +149,21 @@ def test_fake_judge_and_report(tmp_path, monkeypatch, no_patch):
     assert generate(run).read_text() == render(summary, [])
     args = [str(run), '--upstream-root', str(upstream.parent), '--targets', targets.name,
             '--plan', plan.name, '--executor', 'fake']
+    if mode == 'missing':
+        with pytest.raises(SystemExit) as error:
+            main([*args, '--n', '3'])
+        assert error.value.code == 1
+        assert capsys.readouterr().err == f'No crew job found for case {TEST!r} in run \'fixture\'\n'
+        assert not (run / 'judge').exists()
+        return
     main([*args, '--n', '3'])
     stale = write(run, 'judge/case/stale', '')
     main([*args, '--n', '2'])
     assert not stale.exists()
     judge = json.loads((run / 'judge.json').read_text())
-    assert list(judge['cases']) == [TEST]
-    row = judge['cases'][TEST]
+    summary_test = summary['cases'][0]['test']
+    assert list(judge['cases']) == [summary_test]
+    row = judge['cases'][summary_test]
     assert row['overlap'] == ('disjoint' if no_patch else 'same')
     assert row['ours']['status'] == ('no patch' if no_patch else 'patch')
     assert row['ours']['trials'] == 100 and row['ours']['upper'] == 0.03
