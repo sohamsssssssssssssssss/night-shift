@@ -38,3 +38,7 @@ Keep the full-history clones and judge output private and separate from engineer
 ## Publication
 
 `draft_pr: null` is local only. Otherwise supply `fork_owner: sohamsssssssssssssssss`, `fork_repo` and `base`. Requires authenticated `gh`, a clean repository root and HEAD equal to that fork's base. Only a verified validated replacement patch can reach the fork-only GitHub API path. It checks fork metadata, reuses a deterministic branch and looks up existing drafts on replay. No general push, merge or ready-for-review command is available. Review the final evidence even if a draft exists: later trials can uncover failures. Only Sam may merge.
+
+### Sonar lookups
+
+On macOS, python.org builds of Python need `/Applications/Python 3.x/Install Certificates.command` (use the installed version) to set up the CA bundle. Without it, the gate can show `UNAVAILABLE` with “SonarCloud request failed” because TLS certificate verification fails.

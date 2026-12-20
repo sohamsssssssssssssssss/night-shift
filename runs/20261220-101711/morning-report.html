@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Shift · Morning report</title>
+<style>
+:root {color-scheme: light dark; font: 105%/1.6 system-ui, sans-serif}
+body {max-width: 56rem; margin: auto; padding: 2rem 5%; overflow-wrap: anywhere}
+article, section {border-top: 1px solid #8888; margin-top: 2rem}
+pre {padding: 1rem; overflow: auto; background: #8882; font-size: .9rem}
+a {color: #1460a4} @media (prefers-color-scheme: dark) {a {color: #8ed5ff}}
+strong {display: inline-block; margin-right: 1rem}
+</style></head><body><h1>Night Shift · Morning report</h1>
+<p>2026-12-20 15:47:12 IST → 2026-12-20 16:47:12 IST · Real Docker executor · Cases: 1</p>
+<p><strong>VERIFIED 1</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><h2>What needs Sam</h2><ul><li>Review before merging · <a href="#case-0">tests/test_from_thread.py::TestRunAsyncFromThread::[redacted]</a></li></ul>
+<article id="case-0"><h2>tests/test_from_thread.py::TestRunAsyncFromThread::[redacted]</h2>
+<p>Engineer model: chatgpt/gpt-6.2-sol</p>
+<p><strong>VERIFIED</strong>Rule: Zero failures; 95% upper bound below 5%</p>
+<p>Baseline: 2/150 failed · Clopper–Pearson 95% interval: 0.16%–4.73%<br>
+Candidate: 4471 trials · 4471 passed · 0 failed · 0 errors<br>
+Validator: Passed</p>
+<pre>--- a/tests/test_from_thread.py&#10;+++ b/tests/test_from_thread.py&#10;@@ -41,18 +41,22 @@&#10; &#10;     def [redacted](self):&#10;         async def main():&#10;-            thread_ids = set()&#10;+            threads = set()&#10;             for _ in range(5):&#10;-                thread_ids.add(await to_thread.run_sync(threading.get_ident))&#10;+                threads.add(await to_thread.run_sync(threading.current_thread))&#10; &#10;             # Expects that all the work has been done in the same worker thread&#10;-            assert len(thread_ids) == 1&#10;-            assert thread_ids.pop() != threading.get_ident()&#10;+            assert len(threads) == 1&#10;+            worker = threads.pop()&#10;+            assert worker.ident != threading.get_ident()&#10;             assert threading.active_count() == initial_count + 1&#10;-&#10;-        # The thread should not exist after the event loop has been closed&#10;+            return worker&#10;+&#10;         initial_count = threading.active_count()&#10;-        run(main, backend=&#x27;asyncio&#x27;)&#10;+        worker = run(main, backend=&#x27;asyncio&#x27;)&#10;+        # Loop shutdown signals the worker to exit but does not wait for it.&#10;+        worker.join(timeout=5)&#10;+        assert not worker.is_alive()&#10;         assert threading.active_count() == initial_count&#10; &#10;     async def [redacted](self):</pre>
+<p><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/1">Draft PR #1</a> · Sonar gate: UNAVAILABLE · Sonar not confirmed · Open issues: None recorded<br>Sonar revision: not attempted</p></article>
+<section><h2>Timeline</h2><ol><li>2026-12-20T10:18:51.451Z · [redacted] · engineer · tirion.exit {&quot;exitCode&quot;: 0, &quot;retry&quot;: false}</li><li>2026-12-20T11:05:18.445Z · 20261220-101711 · night · crash.detected {}</li><li>2026-12-20T11:05:18.449Z · 20261220-101711 · night · run.resumed {&quot;pid&quot;: 50628, &quot;simulated&quot;: false}</li></ol></section>
+<section><h2>Honest limits</h2>
+<p>Simulated trials illustrate the workflow; only a real executor tests the patch.
+The validator can miss dynamic aliases, indirect retries and semantic weakening.
+Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
+<footer>Night shift clocked out at 16:47 IST. Coffee is on you.</footer>
+</body></html>
