@@ -1,4 +1,5 @@
 import json
+import sqlite3
 from pathlib import Path
 from unittest.mock import patch
 
@@ -28,13 +29,14 @@ def test_mixed_report(monkeypatch):
     html = render(summary, events)
     assert html == render(summary, events)
     for item in ('VERIFIED 1', 'REJECTED 1', 'UNPROVEN 0', 'NEEDS_HUMAN 1', '59 trials',
-                 'SKIP · bad.py: &lt;skip&gt;', '&lt;script&gt;', 'Tirion timed out',
-                 '21:06 IST. Coffee is on you.', 'Honest limits', 'Simulated executor'):
+                 'Validator: Rejected — SKIP · bad.py · &lt;skip&gt;', '&lt;script&gt;', 'Tirion timed out',
+                 '21:06 IST. Coffee is on you.', 'Honest limits', 'Simulated executor', 'Simulated trials illustrate the workflow'):
         assert item in html
     assert html.index('What needs Sam') < html.index('timeout') < html.index('<article')
     assert html.count('PLANTED PATCH (demo, not written by the engineer)') == 1
     assert '<script>' not in html and 'javascript:' not in html and '<step>' not in html
-    assert all(row['event'] in html for row in events)
+    assert 'crash.detected' in html and 'run.resumed' in html
+    assert 'workflow.step.retrying' not in html
     low, high = cp_interval(3, 10, 0.975)
     assert f'{low:.2%}–{high:.2%}' in html
 
@@ -93,8 +95,12 @@ def test_generate_fallback_for_unavailable_gate(tmp_path, simulated, recorded, l
         lookup.assert_called_once_with(url)
     else:
         lookup.assert_not_called()
-    assert f'{decision} 1' in html
-    assert ('Sonar gate failed on draft PR #12' in html) == (decision == 'NEEDS_HUMAN')
+    banner, _, case = html.partition('<article')
+    assert f'<strong>{decision} 1</strong>' in banner
+    assert f'<strong>{decision}</strong>' in case
+    if decision == 'NEEDS_HUMAN':
+        assert '<strong>VERIFIED 0</strong>' in banner
+    assert ('Sonar gate failed on draft PR #12' in case) == (decision == 'NEEDS_HUMAN')
     assert f'Draft PR #12</a> · Sonar gate: {live if expect_lookup else recorded}' in html
 
 
@@ -119,3 +125,87 @@ def test_render_sonar_unavailable_preserves_statistical_verdict():
     html = render(summary, [])
     assert 'Sonar gate: UNAVAILABLE · Sonar not confirmed' in html
     assert 'VERIFIED 1' in html
+
+
+@pytest.mark.parametrize('prefix', ['sqp_', 'sqa_', 'squ_', 'glpat-', 'AIza', 'hf_', 'ya29.', 'xapp-', 'npm_', 'pypi-'])
+def test_report_redacts_prefixed_credentials_in_diff(prefix):
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    fake = prefix + '0123456789abcdef' * 2 + '01234567'
+    name = 'test_a_normal_long_lowercase_test_function_name'
+    summary['cases'][0]['diff'] = f'+def {name}():\n+    print("{fake}")'
+    html = render(summary, [])
+    assert fake not in html
+    assert f'<pre>+def {name}():\n+    print(&quot;[redacted]&quot;)</pre>' in html
+
+
+def test_real_report_restores_public_evidence(tmp_path):
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    summary.update(simulated=False, calls=1)
+    run = tmp_path / 'runs' / 'fixture'
+    run.mkdir(parents=True)
+    night = tmp_path / 'state' / 'night' / run.name
+    night.mkdir(parents=True)
+    job = 'private-job-not-for-the-report'
+    name = 'tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling'
+    masked = name.rsplit('::', 1)[0] + '::[redacted]'
+    secret = 'ghp_fakeTokenNotForTheMorningReport123456'
+    diff = (f'+def test_run_sync_from_thread_pooling():\n+    print("{secret}")\n'
+            '-    monkeypatch.setitem(os.environ, "PAGER", pager_cmd)\n'
+            '+    my_password = "fake-password-value"\n'
+            f'+    print("{job}")')
+    crew = tmp_path / 'state' / 'crew' / job
+    crew.mkdir(parents=True)
+    with sqlite3.connect(crew / 'ledger.sqlite3') as db:
+        db.execute('CREATE TABLE stages (name TEXT, candidate TEXT)')
+        db.execute('INSERT INTO stages VALUES (?, ?)', (job, json.dumps({'diff': diff})))
+    planted = tmp_path / 'planted.diff'
+    planted.write_text('+    pytest.skip("planted demo")\n')
+    validation = {'ok': False, 'reasons': [
+        {'code': 'SKIP_OR_XFAIL_ADDED', 'path': 'test_demo.py', 'detail': 'pytest.skip'},
+        {'code': 'RERUN_ADDED', 'path': 'test_demo.py', 'detail': 'pytest.mark.flaky'},
+    ]}
+    (night / 'checkpoint.json').write_text(json.dumps({
+        'plan': {'cases': [{'test_id': name}, {'test_id': 'test_demo', 'planted_patch': planted.name}]},
+        'cases': [{'job': job}, {'job': 'private-planted-job', 'validation': validation}],
+    }))
+    pr = 'https://github.com/team/project/pull/12'
+    summary['cases'][0].update(test=masked, job='[redacted]', diff='[redacted]', pr=pr,
+                               sonar={'status': 'OK'})
+    summary['cases'].append({'test': 'test_demo', 'job': '[redacted]', 'source': 'planted',
+                             'decision': 'rejected'})
+    (run / 'summary.json').write_text(json.dumps(summary))
+    side = {'upper': None, 'files': [], 'tests': {}, 'trials': 0, 'failures': 0, 'added': 0, 'removed': 0,
+            'status': 'patch', 'validator': {'ok': True}}
+    (run / 'judge.json').write_text(json.dumps({'executor': 'docker', 'cases': {masked: {
+        'ours': side, 'maintainer': side, 'category': 'fixture', 'overlap': 'partial',
+        'diffs': {'ours': diff, 'maintainer': '+def test_maintainer_long_function_name():\n' + diff},
+    }}}))
+    rows = [
+        ('case.started', {}), ('baseline.complete', {'total': 10, 'failed': 1}),
+        ('tirion.started', {}), ('tirion.exit', {}), ('verdict', {'decision': 'verified'}),
+        ('sonar.gate', {'pr': pr, 'status': 'OK'}), ('case.started', {}),
+        ('ENVELOPE_BLOCK', {'reason': 'patch rejected'}), ('verdict', {'decision': 'rejected'}),
+        ('verification.round', {}), ('verdict', {'round': 1, 'decision': 'verified'}),
+        ('verification.round', {}), ('run.finished', {}),
+    ]
+    (run / 'events.jsonl').write_text('\n'.join(json.dumps({
+        'ts': f'2026-12-19T00:00:{i:02d}Z', 'event': event, 'job': '[redacted]', 'data': data,
+    }) for i, (event, data) in enumerate(rows)))
+    html = generate(run).read_text()
+    banner, _, body = html.partition('What needs Sam')
+    for fragment in ('Cases: 2', 'Candidate trials: 59', 'Failures: 0', 'VERIFIED 1', 'REJECTED 1',
+                     'Draft PRs: 1', 'Sonar gate: OK', 'Maintainer file overlap: partial: 1',
+                     'Tirion calls: 1', 'Duration:'):
+        assert fragment in banner
+    for fragment in (name, 'def test_maintainer_long_function_name', 'monkeypatch.setitem(os.environ',
+                     'pytest.skip(&quot;planted demo&quot;)', 'Validator: Rejected',
+                     'SKIP_OR_XFAIL_ADDED · test_demo.py · pytest.skip',
+                     'RERUN_ADDED · test_demo.py · pytest.mark.flaky',
+                     '0m 04.0s · Tirion calls: 1', '0m 02.0s · Tirion calls: 0',
+                     'Baseline done: 1/10 failed', 'Draft PR opened (first observed at Sonar gate)',
+                     'ENVELOPE_BLOCK: patch rejected', '2 verification rounds', 'run.finished', '[redacted]'):
+        assert fragment in body
+    assert html.count('First verdict:') == 2
+    for private in (job, secret, 'fake-password-value', 'tirion.exit', 'Simulated trials illustrate the workflow'):
+        assert private not in html
+    assert json.loads((run / 'summary.json').read_text()) == summary
