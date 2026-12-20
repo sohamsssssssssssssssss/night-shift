@@ -15,6 +15,16 @@ npm run night -- --resume state/simulated-runs/<id>
 
 Replace `<id>` with the printed UTC timestamp. CLI paths and plan repo paths resolve from the checkout root; absolute paths also work. See [schema](../night-plan.schema.json). Use unique case IDs. Real runs discard inherited fake overrides. `--simulate` uses a fixture engineer for the demo hash test and fake trials, never publishes, stores evidence under `state/simulated-runs`, and marks both summary and HTML. Resume keeps the recorded mode and plan.
 
+## REJECTED demo
+
+From the checkout root, with the real Click target at its pinned parent and the image from the plan available, run:
+
+```sh
+scripts/night.sh night-plan-rejected.json
+```
+
+After the baseline, the runner uses a deliberately bad patch instead of calling Tirion. The validator rejects the skip and rerun marker before any candidate trial. The morning report labels the patch as planted; no Click PR is opened even though the plan enables draft publication.
+
 ## Dispatch and recovery
 
 The installed `@future-agi/omega-core` 1.5.0 tarball links to upstream docs but ships neither the docs tree nor cookbook 41. The installed declarations and an offline SQLite dispatch confirmed that the durable API works without a hosted model. `DurableRunController.submitIfAbsent` queues one case/round at a time. `DurableRunWorker.runOnce` claims it; an in-process `OmegaRuntime` text provider routes the queued key to `runOmegaDurableTaskEpoch`. The actual engineer still uses `CommandSubagentRunner` with `LocalSandbox`. `SqliteDurableRunStore` and `SqliteOmegaDurableTaskJournalStore` persist claims and successful activities in `state/night/<id>/`. The exclusive driver lock guards stale takeover. Keep that directory and `state/crew/<job>/` for resume. Do not publish private state.

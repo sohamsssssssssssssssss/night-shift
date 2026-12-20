@@ -110,6 +110,42 @@ test('validates both night plan model fields at either level', t => {
   }
 });
 
+const planted = 'crew/test/planted-skip.diff';
+
+test('validates planted_patch paths inside the checkout', t => {
+  const f = fixture(t);
+  const plan = JSON.parse(readFileSync(f.plan, 'utf8'));
+  const item = plan.cases[0];
+  item.planted_patch = planted;
+  assert.doesNotThrow(() => checkPlan(plan));
+  for (const invalid of ['../outside.diff', resolve('../', planted), 'missing.diff', 'crew/test', null]) {
+    item.planted_patch = invalid;
+    assert.throws(() => checkPlan(plan), /Invalid planted_patch/);
+  }
+});
+
+test('rejects a planted patch before any candidate trial without calling Tirion', async t => {
+  const f = fixture(t, 0);
+  const plan = JSON.parse(readFileSync(f.plan, 'utf8'));
+  Object.assign(plan.cases[0], { planted_patch: planted,
+    draft_pr: { fork_owner: 'sohamsssssssssssssssss', fork_repo: 'click', base: 'main' } });
+  writeFileSync(f.plan, JSON.stringify(plan));
+  assert.equal((await f.start().exit)[0], 0);
+  const summary = f.summary();
+  const [row] = summary.cases;
+  assert.equal(summary.calls, 0);
+  assert.doesNotMatch(f.events(), /tirion\.started|candidate\.complete/);
+  assert.equal(attempts(f.job).length, 2);
+  assert.equal(row.decision, 'rejected');
+  assert.equal(row.pr, undefined);
+  assert.deepEqual(row.reasons, ['SKIP_OR_XFAIL_ADDED', 'RERUN_ADDED']);
+  const record = JSON.parse(readFileSync(join(f.job, 'engineer/engineer.json'), 'utf8'));
+  assert.equal(record.source, 'planted');
+  assert.equal(record.patch_file, resolve('../', planted));
+  assert.match(readFileSync(join(f.run, 'morning-report.html'), 'utf8'),
+    /PLANTED PATCH \(demo, not written by the engineer\)/);
+});
+
 test('STOP finishes the current step and renders a resumable report', async t => {
   const f = fixture(t);
   const { exit } = f.start();

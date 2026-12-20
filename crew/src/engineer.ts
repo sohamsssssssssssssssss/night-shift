@@ -13,7 +13,7 @@ import type { SonarIssue } from './sonar-loop.ts';
 
 export type EngineerModel = { provider_profile: string; base_model: string };
 const defaultModel: EngineerModel = { provider_profile: 'chatgpt', base_model: 'gpt-6.2-sol' };
-type EngineerInput = CaseInput & { engineer_model?: EngineerModel };
+type EngineerInput = CaseInput & { engineer_model?: EngineerModel; planted_patch?: string };
 type Revision = { patch: string; issues: SonarIssue[] };
 
 export const SAFE_PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
@@ -179,13 +179,34 @@ export function patchPath(dir: string) {
   return join(dir, 'engineer', 'patch');
 }
 
-async function generate(input: EngineerInput, dir: string, baseline: JsonObject, onExit: ExitHandler, revision?: Revision) {
+async function prepareWork(input: EngineerInput, dir: string) {
   const work = join(dir, 'engineer', 'work');
   if ((dir + sep).startsWith(input.repo + sep) || (input.repo + sep).startsWith(dir + sep)) {
     throw new Error('Repository and job directory must be separate');
   }
   const before = await files(input.repo);
   await copy(input.repo, work, before.keys());
+  return { work, before };
+}
+
+async function plant(input: EngineerInput, dir: string, patch_file: string) {
+  const { work, before } = await prepareWork(input, dir);
+  execFileSync('git', ['apply', '--no-index', '--', patch_file], {
+    cwd: work, env: { PATH: SAFE_PATH, GIT_CEILING_DIRECTORIES: dirname(work) },
+  });
+  const after = await files(work);
+  if ([...before.keys()].some(name => !after.has(name))) {
+    throw new Error('File deletions cannot be represented by a replacement patch');
+  }
+  const changedFiles = [...after.keys()].filter(name => before.get(name) !== after.get(name))
+    .sort((a, b) => a.localeCompare(b));
+  if (!changedFiles.length) throw new Error('Planted diff produced no replacement files');
+  await copy(work, patchPath(dir), changedFiles);
+  return { status: 'ready', reason: '', source: 'planted', patch_file, changedFiles };
+}
+
+async function generate(input: EngineerInput, dir: string, baseline: JsonObject, onExit: ExitHandler, revision?: Revision) {
+  const { work, before } = await prepareWork(input, dir);
   const prior = revision ? await files(revision.patch) : undefined;
   if (revision && prior) {
     for (const name of prior.keys()) {
@@ -217,11 +238,12 @@ export async function engineer(input: EngineerInput, dir: string, baseline: Json
   revision?: Revision): Promise<JsonObject> {
   if (input.patch) return { status: 'ready', patch: input.patch, reason: '' };
   const file = join(dir, 'engineer', 'engineer.json');
-  let record: Awaited<ReturnType<typeof generate>>;
+  let record: { status: string; reason: string };
   if (existsSync(file)) {
     record = JSON.parse(await readFile(file, 'utf8'));
   } else {
-    record = await generate(input, dir, baseline, onExit, revision);
+    record = input.planted_patch && !revision ? await plant(input, dir, input.planted_patch) :
+      await generate(input, dir, baseline, onExit, revision);
     const temp = `${file}.${process.pid}.new`;
     await writeFile(temp, JSON.stringify(record, null, 2), { flush: true });
     await rename(temp, file);
