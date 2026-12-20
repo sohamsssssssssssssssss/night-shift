@@ -146,7 +146,10 @@ def test_fake_judge_and_report(tmp_path, monkeypatch, capsys, mode):
     elsewhere = tmp_path / 'elsewhere'
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
-    assert generate(run).read_text() == render(summary, [])
+    expected = summary.copy()
+    if mode == 'redacted':
+        expected['cases'] = [{**summary['cases'][0], 'test': TEST}, summary['cases'][1]]
+    assert generate(run).read_text() == render(expected, [])
     args = [str(run), '--upstream-root', str(upstream.parent), '--targets', targets.name,
             '--plan', plan.name, '--executor', 'fake']
     if mode == 'missing':

@@ -3,13 +3,17 @@
 import argparse
 import json
 import os
+import re
+import sqlite3
 from collections import Counter
+from contextlib import closing
 from datetime import datetime
 from html import escape
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from nightshift import sonar
+from nightshift.judge import _checkpoint, _child
 from nightshift.stats import cp_interval
 from nightshift.verdict import Decision
 
@@ -32,6 +36,32 @@ _ACTIONS = {
 }
 
 
+_MASK = '[redacted]'
+_TOKEN = re.compile(r'(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA|eyJ|squ_)[\w.+/=-]+')
+_OPAQUE = re.compile(r'[A-Za-z0-9+/=_-]{32,}')
+_CREDENTIAL = re.compile(
+    r'\bbearer\s+\S|(?:authorization|password|secret|token|api[_-]?key)\b[\s\"\x27]*[:=]'
+    r'|(?-i:\b[A-Z_]+\s*=[^=])|://[^\s/@]+:[^\s/@]+@', re.I
+)
+
+
+def _mask_opaque(match: re.Match[str]) -> str:
+    value = match[0]
+    if any(c.isdigit() for c in value) and any(c.isupper() for c in value) and any(c.islower() for c in value):
+        return _MASK
+    return value
+
+
+def _public(text: str, jobs: set[str]) -> str:
+    """Restore public identifiers, not credential values or private job references."""
+    for job in sorted(jobs, key=len, reverse=True):
+        text = text.replace(job, _MASK)
+    if 'PRIVATE KEY-----' in text.upper():
+        return _MASK
+    return '\n'.join(_MASK if _CREDENTIAL.search(line) else _OPAQUE.sub(_mask_opaque, _TOKEN.sub(_MASK, line))
+                     for line in text.split('\n'))
+
+
 def _baseline(batch: dict) -> str:
     if not batch.get('total'):
         return 'No baseline trials'
@@ -47,12 +77,13 @@ def _candidate(batch: dict | None) -> str:
     return escape('{total} trials · {passed} passed · {failed} failed · {errored} errors'.format(**batch))
 
 
-def _validator(check: dict | None) -> str:
+def _validator(check: dict | None, jobs: set[str]) -> str:
     if not check:
         return 'Not run'
     if check['ok']:
         return 'Passed'
-    return escape('; '.join('{code} · {path}: {detail}'.format(**r) for r in check['reasons']))
+    reasons = '; '.join('{code} · {path} · {detail}'.format(**r) for r in check['reasons'])
+    return 'Rejected' + (f' — {escape(_public(reasons, jobs))}' if reasons else '')
 
 
 def _status(data: dict) -> str:
@@ -74,12 +105,15 @@ def _draft(url: str, snapshot: dict) -> str:
     return f'{link} · Sonar gate: {label}{note} · Open issues: {messages or "None recorded"}'
 
 
+def _drafts(case: dict):
+    for row in case.get('sonar_history', []):
+        yield row['pr'], row
+    if case.get('pr'):
+        yield case['pr'], case.get('sonar') or {}
+
+
 def _pr(case: dict) -> str:
-    url = case.get('pr') or ''
-    previous = case.get('sonar_history', [])
-    drafts = [_draft(row['pr'], row) for row in previous]
-    if url:
-        drafts.append(_draft(url, case.get('sonar') or {}))
+    drafts = [_draft(url, snapshot) for url, snapshot in _drafts(case)]
     if not drafts:
         return 'No draft PR · Sonar not applicable'
     revision = case.get('revision_outcome') or {}
@@ -107,17 +141,15 @@ def _judge_side(side: dict) -> str:
             f"Tests touched: {escape(tests)}")
 
 
-def _comparison(row: dict | None, executor: str) -> str:
+def _comparison(row: dict | None, executor: str, jobs: set[str]) -> str:
     if row is None:
         return ''
     ours, theirs = row['ours'], row['maintainer']
     mode = ' · Simulated maintainer trials' if executor == 'fake' else ''
     status = ' (no patch)' if ours['status'] == 'no patch' else ''
-    check = _validator(theirs['validator'])
-    if not theirs['validator']['ok']:
-        check = f'Rejected — {check}'
+    check = _validator(theirs['validator'], jobs)
     diffs = ''.join(
-        f'<details><summary>{label}</summary><pre>{escape(row["diffs"][key] or "No diff")}</pre></details>'
+        f'<details><summary>{label}</summary><pre>{escape(_public(row["diffs"][key], jobs) or "No diff")}</pre></details>'
         for key, label in (('ours', 'Parent → ours'), ('maintainer', 'Parent → maintainer'))
     )
     return f"""<section><h3>Maintainer comparison</h3>
@@ -127,36 +159,143 @@ def _comparison(row: dict | None, executor: str) -> str:
 {diffs}</section>"""
 
 
-def _case(case: dict, index: int, comparison: str) -> str:
+def _case(case: dict, index: int, comparison: str, metrics: dict, jobs: set[str]) -> str:
     decision = _decision(case)
     default = ('Zero failures; 95% upper bound below 5%' if decision == 'verified'
                else 'No decision recorded')
     rule = '; '.join(case.get('reasons', [])) or default
     if case.get('trials_needed'):
         rule += f" · target: {case['trials_needed']} passing trials"
-    diff = escape(case.get('diff') or 'No patch recorded').replace('\n', '&#10;')
+    diff = escape(_public(case.get('diff') or 'No patch recorded', jobs))
+    elapsed = _elapsed(metrics.get('start'), metrics.get('verdict'))
+    calls = metrics['calls'] if metrics.get('start') else 'Not recorded'
     model = case.get('engineer_model')
     model_line = (f"<p>Engineer model: {escape(model['provider_profile'])}/{escape(model['base_model'])}</p>"
                   if model else '')
     badge = ('<p><strong>PLANTED PATCH (demo, not written by the engineer)</strong></p>'
              if case.get('source') == 'planted' else '')
-    return f"""<article id="case-{index}"><h2>{escape(case['test'])}</h2>
+    return f"""<article id="case-{index}"><h2>{escape(_public(case['test'], jobs))}</h2>
 {badge}{model_line}
 <p><strong>{escape(decision.upper())}</strong>Rule: {escape(rule)}</p>
 <p>Baseline: {_baseline(case.get('baseline', {}))}<br>
 Candidate: {_candidate(case.get('candidate'))}<br>
-Validator: {_validator(case.get('validation'))}</p>
+Validator: {_validator(case.get('validation'), jobs)}</p>
+<p>Time to first verdict: {elapsed} · Tirion calls: {calls}</p>
 <pre>{diff}</pre>
 <p>{_pr(case)}</p>{comparison}</article>"""
 
 
-def _timeline(events: list[dict]) -> str:
-    items = []
+def _elapsed(start: str | None, end: str | None) -> str:
+    if start is None or end is None:
+        return 'Not recorded'
+    seconds = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+    if seconds < 0:
+        return 'Not recorded'
+    hours, remainder = divmod(int(seconds), 3600)
+    minutes, whole = divmod(remainder, 60)
+    return f'{hours}h {minutes:02d}m {whole:02d}s' if hours else f'{minutes}m {seconds % 60:04.1f}s'
+
+
+_RUN_EVENTS = {'crash.detected', 'run.resumed', 'ENVELOPE_BLOCK', 'run.finished'}
+
+
+def _event_label(event: str, data: dict) -> str:
+    if event == 'baseline.complete':
+        return f"Baseline done: {data['failed']}/{data['total']} failed"
+    if event == 'verdict':
+        return f"First verdict: {data['decision'].upper()}"
+    if event == 'sonar.gate':
+        return f"Sonar gate: {data['status']} · {data.get('pr', '')}"
+    if event == 'pr.opened':
+        return f"Draft PR opened: {data.get('pr', '')}"
+    if event == 'ENVELOPE_BLOCK' and data.get('reason'):
+        return f"{event}: {data['reason']}"
+    return event
+
+
+def _event_cases(cases: list[dict], events: list[dict]):
+    by_job = {case.get(key): i for i, case in enumerate(cases) for key in ('job', 'revision_job')
+              if case.get(key) not in (None, _MASK)}
+    active = None
+    undispatched = iter(range(len(cases)))
     for row in events:
-        if any(word in row['event'] for word in ('crash', 'resum', 'retry', 'failed', 'tirion.exit')):
-            label = '{ts} · {job} · {step} · {event}'.format(**row)
-            items.append(f"<li>{escape(label)} {escape(json.dumps(row['data'], sort_keys=True))}</li>")
-    return '<ol>' + ''.join(items) + '</ol>' if items else '<p>No interruptions or retries.</p>'
+        event = row['event']
+        if event == 'run.resumed':
+            # Legacy logs mask all job IDs alike; redispatch after resume breaks plan-order attribution.
+            undispatched = iter(())
+        if event in {'run.resumed', 'verification.round'}:
+            active = None
+        index = by_job.get(row.get('job'))
+        if event == 'case.started':
+            position = next(undispatched, None)
+            active = index if index is not None else position
+        yield row, index if index is not None else active
+
+
+def _key_event(row: dict, metric: dict) -> bool:
+    event = row['event']
+    if event == 'case.started':
+        metric.setdefault('start', row['ts'])
+    elif event == 'tirion.started':
+        metric['calls'] = metric.get('calls', 0) + 1
+    elif event == 'baseline.complete' and not metric.get('baseline'):
+        metric['baseline'] = True
+        return True
+    elif event == 'verdict' and 'verdict' not in metric and not row.get('data', {}).get('round', 0):
+        metric['verdict'] = row['ts']
+        return True
+    return event in _RUN_EVENTS | {'pr.opened', 'sonar.gate'}
+
+
+def _timeline(cases: list[dict], events: list[dict], jobs: set[str], zone: ZoneInfo) -> tuple[str, list[dict]]:
+    metrics = [{'calls': 0} for _ in cases]
+    items = []
+    opened = set()
+    for row, index in _event_cases(cases, events):
+        metric = metrics[index] if index is not None else {}
+        if not _key_event(row, metric):
+            continue
+        event, data = row['event'], row.get('data', {})
+        time = datetime.fromisoformat(row['ts']).astimezone(zone).strftime('%H:%M:%S %Z')
+        pr = data.get('pr')
+        if event == 'sonar.gate' and pr and pr not in opened:
+            items.append(f'<li>{time} · Draft PR opened (first observed at Sonar gate): '
+                         f'{escape(_public(pr, jobs))}</li>')
+        if event in {'pr.opened', 'sonar.gate'}:
+            opened.add(pr)
+        label = _event_label(event, data)
+        if index is not None and event not in {'crash.detected', 'run.resumed', 'run.finished'}:
+            label = f'Case {index + 1} · {label}'
+        items.append(f'<li>{time} · {escape(_public(label, jobs))}</li>')
+    recorded = {url for case in cases for url, _ in _drafts(case) if sonar.pr_coordinates(url)}
+    for url in sorted(recorded - opened):
+        items.append(f'<li>Draft PR opened (time not recorded): {escape(_public(url, jobs))}</li>')
+    rounds = sum(row['event'] == 'verification.round' for row in events)
+    if rounds:
+        items.append(f'<li>{rounds:,} verification rounds</li>')
+    return ('<ol>' + ''.join(items) + '</ol>' if items else '<p>No key events recorded.</p>'), metrics
+
+
+def _banner(summary: dict, comparisons: dict, window: str, mode: str) -> str:
+    cases = summary['cases']
+    counts = Counter(map(_decision, cases))
+    verdicts = dict.fromkeys([*(d.name for d in Decision), *(key.upper() for key in counts)])
+    totals = ''.join(f'<strong>{escape(d)} {counts[d.lower()]}</strong>' for d in verdicts)
+    candidate = [case.get('candidate') or {} for case in cases]
+    trials = sum(batch.get('total', 0) for batch in candidate)
+    failures = sum(batch.get('failed', 0) for batch in candidate)
+    errors = sum(batch.get('errored', 0) for batch in candidate)
+    drafts = {url: snapshot for case in cases for url, snapshot in _drafts(case) if sonar.pr_coordinates(url)}
+    links = '<br>'.join(_draft(url, snapshot) for url, snapshot in drafts.items())
+    overlap = Counter(row['overlap'] for row in comparisons.values())
+    overlap_line = ' · '.join(f'{escape(key)}: {count}' for key, count in sorted(overlap.items()))
+    duration = _elapsed(summary['start'], summary['end'])
+    return f"""<section aria-label="Run summary"><h2>Run at a glance</h2>
+<p>{escape(window)} · {mode} · Duration: {duration}</p>
+<p>Cases: {len(cases)} · Candidate trials: {trials:,} · Failures: {failures:,} · Errors: {errors:,}
+ · Tirion calls: {summary.get('calls', 'Not recorded')}</p>
+<p>{totals}</p><p>Draft PRs: {len(drafts)}{f'<br>{links}' if links else ''}</p>
+{f'<p>Maintainer file overlap: {overlap_line}</p>' if overlap else ''}</section>"""
 
 
 def render(summary: dict, events: list[dict], judge: dict | None = None) -> str:
@@ -168,26 +307,89 @@ def render(summary: dict, events: list[dict], judge: dict | None = None) -> str:
     end = datetime.fromisoformat(summary['end']).astimezone(zone)
     window = f'{start:%Y-%m-%d %H:%M:%S %Z} → {end:%Y-%m-%d %H:%M:%S %Z}'
     cases = summary['cases']
-    counts = Counter(map(_decision, cases))
-    totals = ''.join(f'<strong>{d.name} {counts[d]}</strong>' for d in Decision)
+    jobs = {case[key] for case in cases for key in ('job', 'revision_job') if case.get(key) not in (None, _MASK)}
+    timeline, metrics = _timeline(cases, events, jobs, zone)
     ordered = sorted(enumerate(cases), key=lambda pair: _decision(pair[1]) != 'needs_human')
     actions = ''.join(
-        f'<li>{_ACTIONS.get(_decision(case), "Resume")} · <a href="#case-{i}">{escape(case["test"])}</a></li>'
+        f'<li>{_ACTIONS.get(_decision(case), "Resume")} · <a href="#case-{i}">{escape(_public(case["test"], jobs))}</a></li>'
         for i, case in ordered
     )
     mode = 'Simulated executor' if summary['simulated'] else 'Real Docker executor'
+    simulation = ('Simulated trials illustrate the workflow; only a real executor tests the patch. '
+                  if summary['simulated'] or executor == 'fake' else '')
+    articles = ''.join(_case(case, i, _comparison(comparisons.get(case['test']), executor, jobs), metrics[i], jobs)
+                       for i, case in enumerate(cases))
     return f"""{_HEADER}
-<p>{escape(window)} · {mode} · Cases: {len(cases)}</p>
-<p>{totals}</p><h2>What needs Sam</h2><ul>{actions}</ul>
-{''.join(_case(case, i, _comparison(comparisons.get(case['test']), executor)) for i, case in enumerate(cases))}
-<section><h2>Timeline</h2>{_timeline(events)}</section>
+{_banner(summary, comparisons, window, mode)}
+<h2>What needs Sam</h2><ul>{actions}</ul>
+{articles}
+<section><h2>Timeline</h2>{timeline}</section>
 <section><h2>Honest limits</h2>
-<p>Simulated trials illustrate the workflow; only a real executor tests the patch.
-The validator can miss dynamic aliases, indirect retries and semantic weakening.
+<p>{simulation}The validator can miss dynamic aliases, indirect retries and semantic weakening.
 Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
 <footer>Night shift clocked out at {escape(end.strftime('%H:%M %Z'))}. Coffee is on you.</footer>
 </body></html>
 """
+
+
+def _stored_diff(root: Path, case: dict, plan: dict) -> str | None:
+    """Read the pre-scrub candidate diff or the fixed planted input without replaying either."""
+    if case.get('source') == 'planted' and plan.get('planted_patch'):
+        path = (root / plan['planted_patch']).resolve()
+        if path.is_relative_to(root) and '.git' not in path.relative_to(root).parts:
+            try:
+                return path.read_text(encoding='utf-8')
+            except FileNotFoundError:
+                pass
+    job = case.get('revision_job' if case.get('sonar_history') else 'job')
+    if not job or job == _MASK:
+        return None
+    try:
+        ledger = _child(_child(_child(_child(root, 'state'), 'crew'), job), 'ledger.sqlite3')
+        if ledger.is_file():
+            with closing(sqlite3.connect(f'{ledger.as_uri()}?mode=ro', uri=True)) as db:
+                row = db.execute('SELECT candidate FROM stages WHERE name = ?', (job,)).fetchone()
+            if row and row[0]:
+                return json.loads(row[0]).get('diff')
+    except (sqlite3.Error, ValueError):
+        return None
+    return None
+
+
+def _restore(directory: Path, summary: dict, judge: dict | None) -> None:
+    # Simulated runs live an extra level down, under state/simulated-runs.
+    run = directory.resolve()
+    root = run.parent.parent
+    checkpoint_run = root.parent / 'runs' / run.name if run.parent.name == 'simulated-runs' else run
+    root = checkpoint_run.parent.parent
+    try:
+        saved = _checkpoint(checkpoint_run)
+    except (FileNotFoundError, ValueError):
+        return
+    cases, plans, progress = summary['cases'], saved['plan']['cases'], saved['cases']
+    if not len(cases) == len(plans) == len(progress):
+        return
+    # As in judge.py, require every visible part of each test ID to match plan order.
+    if any(not re.fullmatch('.+'.join(map(re.escape, case['test'].split(_MASK))), plan['test_id'])
+           for case, plan in zip(cases, plans, strict=True)):
+        return
+    comparisons = (judge or {}).get('cases', {})
+    restored_comparisons = {}
+    for case, plan, row in zip(cases, plans, progress, strict=True):
+        original = case['test']
+        case['test'] = plan['test_id']
+        if original in comparisons:
+            restored_comparisons[case['test']] = comparisons[original]
+        for key in ('job', 'revision_job', 'validation'):
+            if key in row and case.get(key) in (None, _MASK):
+                case[key] = row[key]
+        diff = _stored_diff(root, case, plan)
+        if diff:
+            case['diff'] = diff
+    if judge is not None:
+        judge['cases'] = {**comparisons, **restored_comparisons}
+        for old in comparisons.keys() - {case['test'] for case in cases}:
+            judge['cases'].pop(old)
 
 
 def generate(directory: Path) -> Path:
@@ -202,12 +404,10 @@ def generate(directory: Path) -> Path:
         live = sonar.inspect_pr(url)
         if live.get('status') in {'OK', 'ERROR'}:
             case['sonar'] = live
-        if live.get('status') == 'ERROR':
-            case['decision'] = 'needs_human'
-            case['reasons'] = [f'Sonar gate failed on draft PR #{coordinates[1]}']
     output = directory / 'morning-report.html'
     judge_path = directory / 'judge.json'
     judge = json.loads(judge_path.read_text(encoding='utf-8')) if judge_path.exists() else None
+    _restore(directory, summary, judge)
     output.write_text(render(summary, [json.loads(line) for line in events], judge), encoding='utf-8')
     return output
 
