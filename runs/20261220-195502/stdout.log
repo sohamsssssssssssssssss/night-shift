@@ -1,0 +1,6 @@
+
+> night
+> node src/night.ts --plan night-plan-rejected.json
+
+Night 20261220-195502 · node PID 24738 · /Users/soham/night-shift/runs/20261220-195502
+/Users/soham/night-shift/runs/20261220-195502/morning-report.html

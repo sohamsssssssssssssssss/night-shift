@@ -1,0 +1,23 @@
+{"ts":"2026-12-20T19:55:02.987Z","event":"run.started","step":"night","job":"20261220-195502","data":{"pid":24738,"simulated":false}}
+{"ts":"2026-12-20T19:55:02.991Z","event":"heartbeat","step":"night","job":"20261220-195502","data":{"uptime":0.024,"current_case":"20261220-195502","step":"night","calls":0}}
+{"ts":"2026-12-20T19:55:03.003Z","event":"case.started","step":"dispatch","job":"[redacted]","data":{"round":0}}
+{"ts":"2026-12-20T19:55:03.124Z","event":"step.started","step":"baseline","job":"[redacted]","data":{"round":0}}
+{"ts":"2026-12-20T19:55:43.925Z","event":"baseline.complete","step":"baseline","job":"[redacted]","data":{"total":50,"failed":50}}
+{"ts":"2026-12-20T19:55:43.936Z","event":"step.finished","step":"baseline","job":"[redacted]","data":{"round":0,"total":0}}
+{"ts":"2026-12-20T19:55:44.007Z","event":"step.started","step":"engineer","job":"[redacted]","data":{"round":0}}
+{"ts":"2026-12-20T19:55:44.076Z","event":"step.finished","step":"engineer","job":"[redacted]","data":{"round":0,"total":0}}
+{"ts":"2026-12-20T19:55:44.117Z","event":"step.started","step":"candidate","job":"[redacted]","data":{"round":0}}
+{"ts":"2026-12-20T19:55:44.187Z","event":"ENVELOPE_BLOCK","step":"candidate","job":"[redacted]","data":{"action":"patch","reason":"SKIP_OR_XFAIL_ADDED: tests/test_utils.py"}}
+{"ts":"2026-12-20T19:55:44.194Z","event":"step.finished","step":"candidate","job":"[redacted]","data":{"round":0,"total":0}}
+{"ts":"2026-12-20T19:55:44.235Z","event":"step.started","step":"decide","job":"[redacted]","data":{"round":0}}
+{"ts":"2026-12-20T19:55:44.240Z","event":"verdict","step":"decide","job":"[redacted]","data":{"round":0,"decision":"rejected","total":0}}
+{"ts":"2026-12-20T19:55:44.248Z","event":"step.finished","step":"decide","job":"[redacted]","data":{"round":0,"total":0}}
+{"ts":"2026-12-20T19:55:44.289Z","event":"step.started","step":"draft","job":"[redacted]","data":{"round":0}}
+{"ts":"2026-12-20T19:55:44.296Z","event":"step.finished","step":"draft","job":"[redacted]","data":{"round":0,"total":0}}
+{"ts":"2026-12-20T19:55:44.300Z","event":"step.started","step":"sonar","job":"[redacted]","data":{"round":0}}
+{"ts":"2026-12-20T19:55:44.307Z","event":"step.finished","step":"sonar","job":"[redacted]","data":{"round":0,"total":0}}
+{"ts":"2026-12-20T19:55:44.310Z","event":"step.started","step":"sonar-revision","job":"[redacted]","data":{"round":0}}
+{"ts":"2026-12-20T19:55:44.316Z","event":"step.finished","step":"sonar-revision","job":"[redacted]","data":{"round":0,"total":0}}
+{"ts":"2026-12-20T19:55:44.321Z","event":"step.started","step":"sonar-final","job":"[redacted]","data":{"round":0}}
+{"ts":"2026-12-20T19:55:44.326Z","event":"step.finished","step":"sonar-final","job":"[redacted]","data":{"round":0,"total":0}}
+{"ts":"2026-12-20T19:55:44.338Z","event":"run.finished","step":"sonar-final","job":"[redacted]","data":{}}

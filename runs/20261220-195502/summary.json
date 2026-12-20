@@ -1,0 +1,1 @@
+{"cases":[{"job":"[redacted]","round":1,"total":0,"decision":"rejected","reasons":["SKIP_OR_XFAIL_ADDED","RERUN_ADDED"],"test":"tests/test_utils.py::test_echo_via_pager","source":"planted","baseline":{"passed":0,"failed":50,"errored":0,"skipped_existing":0,"total":50}}],"simulated":false,"start":"2026-12-20T19:55:02.967Z","end":"2026-12-20T19:55:44.347Z","calls":0}
