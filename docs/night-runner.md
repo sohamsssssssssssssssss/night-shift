@@ -23,6 +23,18 @@ Python's ledger is authoritative. The same baseline and patch digest, batch and 
 
 `events.jsonl` records step boundaries, rounds, heartbeats every 60 seconds, envelope refusals and recovery. `touch runs/<id>/STOP` drains the current step; remove STOP before resuming. SIGINT/SIGTERM save state and request the same drain. Final reporting recomputes the verdict for validated candidates from committed attempts, including interrupted verification rounds. Finalization writes `summary.json` and runs `python -m nightshift.report` even on stop. See [crash drill](../scripts/pull-the-plug.md).
 
+## Judge
+
+After the run, use Terminal from the checkout that holds its `state/crew` jobs. This example reads the run and jobs from `~/night-shift` and loads the judge and target inventory from `~/ns-targets`. Replace `RUN_ID` with the completed run ID.
+
+```sh
+cd ~/night-shift
+PYTHONPATH="$HOME/ns-targets/src" .venv/bin/python -m nightshift.judge runs/RUN_ID --upstream-root "$HOME/ns-work" --targets "$HOME/ns-targets/targets/cases.json" --plan "$HOME/ns-targets/night-plan-real.json" --n 300 --executor docker
+PYTHONPATH="$HOME/ns-targets/src" .venv/bin/python -m nightshift.report runs/RUN_ID
+```
+
+Keep the full-history clones and judge output private and separate from engineer checkouts. A rerun replaces each case's judge ledger; regenerating the report only reads `judge.json`. The comparison shows evidence, not a verdict that the fixes address the same root cause.
+
 ## Publication
 
 `draft_pr: null` is local only. Otherwise supply `fork_owner: sohamsssssssssssssssss`, `fork_repo` and `base`. Requires authenticated `gh`, a clean repository root and HEAD equal to that fork's base. Only a verified validated replacement patch can reach the fork-only GitHub API path. It checks fork metadata, reuses a deterministic branch and looks up existing drafts on replay. No general push, merge or ready-for-review command is available. Review the final evidence even if a draft exists: later trials can uncover failures. Only Sam may merge.

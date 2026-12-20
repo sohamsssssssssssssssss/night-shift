@@ -96,7 +96,38 @@ def _decision(case: dict) -> str:
     return case.get('decision', 'incomplete').lower()
 
 
-def _case(case: dict, index: int) -> str:
+def _judge_side(side: dict) -> str:
+    upper = side['upper']
+    bound = f'{upper:.2%}' if upper is not None else 'not available'
+    files = ', '.join(side['files']) or 'none'
+    tests = '; '.join(f'{path}: {", ".join(names)}' for path, names in side['tests'].items()) or 'none'
+    errors = f" · {side['errors']} errors" if side.get('errors') else ''
+    return (f"{side['trials']} trials · {side['failures']} failures{errors} · 95% upper bound: {bound}<br>"
+            f"Files: {escape(files)} (+{side['added']}/−{side['removed']})<br>"
+            f"Tests touched: {escape(tests)}")
+
+
+def _comparison(row: dict | None, executor: str) -> str:
+    if row is None:
+        return ''
+    ours, theirs = row['ours'], row['maintainer']
+    mode = ' · Simulated maintainer trials' if executor == 'fake' else ''
+    status = ' (no patch)' if ours['status'] == 'no patch' else ''
+    check = _validator(theirs['validator'])
+    if not theirs['validator']['ok']:
+        check = f'Rejected — {check}'
+    diffs = ''.join(
+        f'<details><summary>{label}</summary><pre>{escape(row["diffs"][key] or "No diff")}</pre></details>'
+        for key, label in (('ours', 'Parent → ours'), ('maintainer', 'Parent → maintainer'))
+    )
+    return f"""<section><h3>Maintainer comparison</h3>
+<p>Category: {escape(row['category'])} · File overlap: {escape(row['overlap'])}{mode}</p>
+<p>Ours{status}: {_judge_side(ours)}</p>
+<p>Maintainer: {_judge_side(theirs)}<br>Validator: {check}</p>
+{diffs}</section>"""
+
+
+def _case(case: dict, index: int, comparison: str) -> str:
     decision = _decision(case)
     default = ('Zero failures; 95% upper bound below 5%' if decision == 'verified'
                else 'No decision recorded')
@@ -110,7 +141,7 @@ def _case(case: dict, index: int) -> str:
 Candidate: {_candidate(case.get('candidate'))}<br>
 Validator: {_validator(case.get('validation'))}</p>
 <pre>{diff}</pre>
-<p>{_pr(case)}</p></article>"""
+<p>{_pr(case)}</p>{comparison}</article>"""
 
 
 def _timeline(events: list[dict]) -> str:
@@ -122,7 +153,10 @@ def _timeline(events: list[dict]) -> str:
     return '<ol>' + ''.join(items) + '</ol>' if items else '<p>No interruptions or retries.</p>'
 
 
-def render(summary: dict, events: list[dict]) -> str:
+def render(summary: dict, events: list[dict], judge: dict | None = None) -> str:
+    judge = judge or {}
+    comparisons = judge.get('cases', {})
+    executor = judge.get('executor', '')
     zone = ZoneInfo(os.environ.get('NIGHTSHIFT_REPORT_TZ', 'Asia/Kolkata'))
     start = datetime.fromisoformat(summary['start']).astimezone(zone)
     end = datetime.fromisoformat(summary['end']).astimezone(zone)
@@ -139,7 +173,7 @@ def render(summary: dict, events: list[dict]) -> str:
     return f"""{_HEADER}
 <p>{escape(window)} · {mode} · Cases: {len(cases)}</p>
 <p>{totals}</p><h2>What needs Sam</h2><ul>{actions}</ul>
-{''.join(_case(case, i) for i, case in enumerate(cases))}
+{''.join(_case(case, i, _comparison(comparisons.get(case['test']), executor)) for i, case in enumerate(cases))}
 <section><h2>Timeline</h2>{_timeline(events)}</section>
 <section><h2>Honest limits</h2>
 <p>Simulated trials illustrate the workflow; only a real executor tests the patch.
@@ -166,7 +200,9 @@ def generate(directory: Path) -> Path:
             case['decision'] = 'needs_human'
             case['reasons'] = [f'Sonar gate failed on draft PR #{coordinates[1]}']
     output = directory / 'morning-report.html'
-    output.write_text(render(summary, [json.loads(line) for line in events]), encoding='utf-8')
+    judge_path = directory / 'judge.json'
+    judge = json.loads(judge_path.read_text(encoding='utf-8')) if judge_path.exists() else None
+    output.write_text(render(summary, [json.loads(line) for line in events], judge), encoding='utf-8')
     return output
 
 
