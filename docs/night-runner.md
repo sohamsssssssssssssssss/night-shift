@@ -25,12 +25,12 @@ Python's ledger is authoritative. The same baseline and patch digest, batch and 
 
 ## Judge
 
-After the run, use Terminal from the checkout that holds its `state/crew` jobs. This example reads the run and jobs from `~/night-shift` and loads the judge and target inventory from `~/ns-targets`. Replace `RUN_ID` with the completed run ID.
+After the judge is merged, run these commands from `~/night-shift`, replacing `RUN_ID` with the completed run ID. From another directory, use absolute paths to the Python executable and run directory. The judge finds `state/crew` from the run location; optional `--targets` and `--plan` JSON paths must stay inside that same checkout and relative overrides resolve there.
 
 ```sh
 cd ~/night-shift
-PYTHONPATH="$HOME/ns-targets/src" .venv/bin/python -m nightshift.judge runs/RUN_ID --upstream-root "$HOME/ns-work" --targets "$HOME/ns-targets/targets/cases.json" --plan "$HOME/ns-targets/night-plan-real.json" --n 300 --executor docker
-PYTHONPATH="$HOME/ns-targets/src" .venv/bin/python -m nightshift.report runs/RUN_ID
+.venv/bin/python -m nightshift.judge runs/RUN_ID --upstream-root ~/ns-work/upstream --n 300 --executor docker
+.venv/bin/python -m nightshift.report runs/RUN_ID
 ```
 
 Keep the full-history clones and judge output private and separate from engineer checkouts. A rerun replaces each case's judge ledger; regenerating the report only reads `judge.json`. The comparison shows evidence, not a verdict that the fixes address the same root cause.

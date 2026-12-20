@@ -2,10 +2,11 @@ import json
 import sqlite3
 import subprocess
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
-from nightshift.judge import _upper, describe, main, overlap
+from nightshift.judge import _check_target, _fix, _job, _read, _upper, describe, main, overlap
 from nightshift.report import generate, render
 from nightshift.runner import TrialSummary
 from nightshift.stats import cp_interval, zero_failure_upper
@@ -50,9 +51,52 @@ def test_upper_ignores_errored_trials():
     assert _upper(TrialSummary(0, 0, 2, 0, 2)) is None
 
 
+@pytest.mark.parametrize(('field', 'value'), [
+    ('parent_sha', '--help'), ('fix_sha', 'f' * 39), ('fix_sha', 'F' * 40),
+    ('upstream_url', 'https://example.com/org/repo'), ('upstream_url', 'https://github.com/org/repo?x=y'),
+    ('upstream_url', None), ('id', '../case'), ('repo', '-repo'),
+])
+def test_reject_invalid_target(field, value):
+    target = {'id': 'case', 'repo': 'example', 'upstream_url': 'https://github.com/org/repo.git',
+              'parent_sha': 'a' * 40, 'fix_sha': 'f' * 40}
+    target[field] = value
+    with pytest.raises(ValueError, match=f'Invalid {field}'):
+        _check_target(target)
+
+
+@pytest.mark.parametrize(('field', 'value'), [
+    ('job', '../job'), ('revision_job', 'job/sonar'), ('job', ''), ('job', 123),
+])
+def test_reject_invalid_job(field, value):
+    with pytest.raises(ValueError, match=f'Invalid {field}'):
+        _job({field: value, 'sonar_history': [True]})
+
+
+@pytest.mark.parametrize('name', ['tests/../outside.py', '/abs.py', 'nested/.Git/config'])
+def test_reject_unsafe_git_file(tmp_path, monkeypatch, name):
+    def git_output(_repo, command, *args):
+        if command == 'rev-parse':
+            return 'false\n'
+        assert command == 'diff'  # Never read the blob for a rejected file name.
+        return f'M\0{name}\0'
+
+    monkeypatch.setattr('nightshift.judge._git', git_output)
+    with pytest.raises(ValueError, match='Invalid patch file name'):
+        _fix(tmp_path, {'parent_sha': 'a' * 40, 'fix_sha': 'f' * 40})
+
+
+def test_reject_json_outside_checkout(tmp_path):
+    root = tmp_path / 'checkout'
+    root.mkdir()
+    outside = write(tmp_path, 'outside.json', '{}')
+    (root / 'linked.json').symlink_to(outside)
+    for path in (outside, Path('linked.json'), Path('../outside.json')):
+        with pytest.raises(ValueError, match='Expected a JSON file inside'):
+            _read(root, path)
+
+
 @pytest.mark.parametrize('no_patch', [False, True])
 def test_fake_judge_and_report(tmp_path, monkeypatch, no_patch):
-    monkeypatch.chdir(tmp_path)
     upstream = tmp_path / 'upstream/example'
     repo = tmp_path / 'parent'
     write(upstream, FILE, PARENT)
@@ -69,12 +113,13 @@ def test_fake_judge_and_report(tmp_path, monkeypatch, no_patch):
     fix = git(upstream, 'rev-parse', 'HEAD')
     targets = write(tmp_path, 'targets.json', json.dumps([
         {'id': 'case', 'repo': 'example', 'parent_sha': parent, 'fix_sha': fix,
+         'upstream_url': 'https://github.com/org/example',
          'test_id': TEST, 'category': '<category>'},
     ]))
     plan = write(tmp_path, 'plan.json', json.dumps({'cases': [
-        {'test_id': TEST, 'image': 'fixture:latest', 'repo_path': str(repo)},
+        {'test_id': TEST, 'image': 'fixture:latest', 'repo_path': 'parent'},
     ]}))
-    run = tmp_path / 'run'
+    run = tmp_path / 'runs' / 'fixture'
     summary = {'start': '2026-12-19T18:00:00Z', 'end': '2026-12-19T19:00:00Z',
                'simulated': True, 'cases': [
                    {'test': TEST, 'job': 'original', 'revision_job': 'revision',
@@ -88,9 +133,12 @@ def test_fake_judge_and_report(tmp_path, monkeypatch, no_patch):
     write(tmp_path, 'state/crew/original/engineer/patch/tests/unused.py', 'assert False\n')
     if not no_patch:
         write(tmp_path, f'state/crew/revision/engineer/patch/{FILE}', PARENT.replace('list', 'sorted'))
+    elsewhere = tmp_path / 'elsewhere'
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
     assert generate(run).read_text() == render(summary, [])
-    args = [str(run), '--upstream-root', str(upstream.parent), '--targets', str(targets),
-            '--plan', str(plan), '--executor', 'fake']
+    args = [str(run), '--upstream-root', str(upstream.parent), '--targets', targets.name,
+            '--plan', plan.name, '--executor', 'fake']
     main([*args, '--n', '3'])
     stale = write(run, 'judge/case/stale', '')
     main([*args, '--n', '2'])

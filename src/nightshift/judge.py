@@ -4,6 +4,7 @@ import argparse
 import ast
 import difflib
 import json
+import re
 import shutil
 import subprocess
 from contextlib import closing
@@ -24,8 +25,41 @@ def _git(repo: Path, *args: str) -> str:
     ).stdout.decode('utf-8')
 
 
+_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}')
+_SHA = re.compile(r'[0-9a-f]{40}')
+_URL = re.compile(r'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(\.git)?')
+
+
+def _checked(value: object, pattern: re.Pattern[str], field: str) -> str:
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise ValueError(f'Invalid {field}: {value!r}')
+    return value
+
+
+def _check_target(target: dict) -> None:
+    for field in ('id', 'repo'):
+        _checked(target.get(field), _NAME, field)
+    for field in ('parent_sha', 'fix_sha'):
+        _checked(target.get(field), _SHA, field)
+    _checked(target.get('upstream_url'), _URL, 'upstream_url')
+
+
+def _check_file(name: str) -> None:
+    if not name or '\\' in name or '\0' in name or any(
+        part.lower() in {'', '.', '..', '.git'} for part in name.split('/')
+    ):
+        raise ValueError(f'Invalid patch file name: {name!r}')
+
+
+def _job(case: dict) -> str | None:
+    for field in ('job', 'revision_job'):
+        if case.get(field) is not None:
+            _checked(case[field], _NAME, field)
+    return case.get('revision_job' if case.get('sonar_history') else 'job')
+
+
 def _child(root: Path, name: str) -> Path:
-    path = root / name
+    path = root / _checked(name, _NAME, 'directory name')
     if path.parent != root or name in {'', '.', '..'} or path.is_symlink():
         raise ValueError(f'Expected a single directory name: {name!r}')
     return path
@@ -42,6 +76,7 @@ def _fix(clone: Path, target: dict) -> tuple[dict[str, str], dict[str, str]]:
     fields = iter(changes.rstrip('\0').split('\0')) if changes else iter(())
     before, after = {}, {}
     for status, name in zip(fields, fields, strict=True):
+        _check_file(name)
         if status != 'A':
             before[name] = _git(clone, 'show', f'{parent}:{name}')
         if status != 'D':
@@ -120,10 +155,16 @@ def overlap(ours: list[str], theirs: list[str]) -> str:
     return 'overlap' if left & right else 'disjoint'
 
 
-def _ours(case: dict, clone: Path, parent: str) -> tuple[dict, str]:
-    job = case.get('revision_job') if case.get('sonar_history') else case.get('job')
-    patch = _child(Path('state/crew'), job) / 'engineer/patch' if job else None
+def _ours(run: Path, job: str | None, case: dict, clone: Path, parent: str) -> tuple[dict, str]:
+    patch = None
+    if job is not None:
+        state = _child(run.parent.parent, 'state')
+        crew = _child(state, 'crew')
+        engineer = _child(_child(crew, job), 'engineer')
+        patch = _child(engineer, 'patch')
     sources = _files(patch) if patch and patch.is_dir() else {}
+    for name in sources:
+        _check_file(name)
     after = {name: path.read_bytes().decode('utf-8') for name, path in sources.items()}
     before = {}
     if after:
@@ -146,9 +187,8 @@ def _upper(candidate: TrialSummary) -> float | None:
     return cp_interval(candidate.failed, completed, 0.95)[1]
 
 
-def _replay(directory: Path, plan: dict, before: dict[str, str], after: dict[str, str],
+def _replay(directory: Path, repo: Path, plan: dict, before: dict[str, str], after: dict[str, str],
             n: int, executor: FakeExecutor | None) -> dict:
-    repo = Path(plan['repo_path']).expanduser().resolve(strict=True)
     patch = directory / 'patch'
     patch.mkdir()
     for name, text in after.items():
@@ -159,6 +199,10 @@ def _replay(directory: Path, plan: dict, before: dict[str, str], after: dict[str
     db_path = directory / 'ledger.sqlite3'
     with TemporaryDirectory(dir=directory) as tmp, closing(open_ledger(db_path)) as db:
         baseline = _snapshot(repo, Path(tmp), db_path)
+        for name in before.keys() | after.keys():
+            relative = Path(name)
+            if any((baseline / path).is_symlink() for path in (relative, *relative.parents)):
+                raise ValueError(f'Patch path crosses a symlink: {name!r}')
         spec = TrialSpec(baseline, plan['test_id'], plan['image'], 1, 'baseline', 'judge')
         job = create_job(db, str(repo), plan['test_id'])
         run_trials(db, job, spec, executor, hashseed_random=True)
@@ -174,10 +218,12 @@ def _replay(directory: Path, plan: dict, before: dict[str, str], after: dict[str
 
 def _judge_case(run: Path, upstream: Path, case: dict, target: dict, plan: dict,
                 n: int, executor: FakeExecutor | None) -> dict:
+    _check_target(target)
+    job = _job(case)
     clone = _child(upstream, target['repo'])
     location = _child(run, 'judge')
     directory = _child(location, target['id'])
-    repo = Path(plan['repo_path']).expanduser().resolve(strict=True)
+    repo = (run.parent.parent / Path(plan['repo_path']).expanduser()).resolve(strict=True)
     for path in (clone, directory):
         if path.is_relative_to(repo) or repo.is_relative_to(path):
             raise ValueError('Judge artifacts and parent checkout must be separate')
@@ -189,16 +235,21 @@ def _judge_case(run: Path, upstream: Path, case: dict, target: dict, plan: dict,
         shutil.rmtree(directory)
     directory.mkdir(parents=True)
     before, after = _fix(clone, target)
-    ours, ours_diff = _ours(case, clone, target['parent_sha'])
+    ours, ours_diff = _ours(run, job, case, clone, target['parent_sha'])
     maintainer, maintainer_diff = describe(before, after)
-    maintainer.update(_replay(directory, plan, before, after, n, executor))
+    maintainer.update(_replay(directory, repo, plan, before, after, n, executor))
     return {'ours': ours, 'maintainer': maintainer, 'category': target['category'],
             'overlap': overlap(ours['files'], maintainer['files']),
             'diffs': {'ours': ours_diff, 'maintainer': maintainer_diff}}
 
 
-def _read(path: Path):
-    return json.loads(path.read_text(encoding='utf-8'))
+def _read(root: Path, path: Path):
+    path = path.expanduser()
+    resolved = (root / path).resolve()
+    if ('..' in path.parts or resolved.suffix != '.json' or not resolved.is_relative_to(root)
+            or '.git' in resolved.relative_to(root).parts):
+        raise ValueError(f'Expected a JSON file inside {root}: {path}')
+    return json.loads(resolved.read_text(encoding='utf-8'))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -213,16 +264,17 @@ def main(argv: list[str] | None = None) -> None:
     if args.n < 1:
         parser.error('--n must be positive')
     run = args.run_dir.expanduser().resolve(strict=True)
-    targets = {row['test_id']: row for row in _read(args.targets)}
-    plans = {row['test_id']: row for row in _read(args.plan)['cases']}
+    checkout = run.parent.parent
+    targets = {row['test_id']: row for row in _read(checkout, args.targets)}
+    plans = {row['test_id']: row for row in _read(checkout, args.plan)['cases']}
     executor = FakeExecutor() if args.executor == 'fake' else None
     cases = {}
-    for case in _read(run / 'summary.json')['cases']:
+    for case in _read(run, Path('summary.json'))['cases']:
         test = case['test']
         if test in targets:
             cases[test] = _judge_case(run, args.upstream_root.expanduser().resolve(), case,
                                       targets[test], plans[test], args.n, executor)
-    output = run / 'judge.json'
+    output = _child(run, 'judge.json')
     output.write_text(json.dumps({'executor': args.executor, 'cases': cases}, indent=2) + '\n',
                       encoding='utf-8')
     print(output)
