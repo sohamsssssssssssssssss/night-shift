@@ -9,5 +9,5 @@ RUN --mount=type=bind,source=.,target=/src,rw \
     && setpriv --reuid=65532 --regid=65532 --clear-groups --no-new-privs \
        sh -c 'python -m venv /tmp/nightshift-venv && sh /opt/generic-install.sh'
 USER 65532:65532
-ENV PATH=/tmp/nightshift-venv/bin:$PATH PYTHONPATH=/work/src:/work HOME=/scratch
+ENV PATH=/tmp/nightshift-venv/bin:$PATH PYTHONPATH=/work HOME=/scratch
 WORKDIR /work

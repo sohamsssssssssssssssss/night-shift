@@ -142,8 +142,9 @@ def test_qualify_cli(history, tmp_path, capsys, parent_result, fix_result, trial
     assert inspect == ['docker', 'image', 'inspect', 'fixture-replay']
     assert build[:3] == ['docker', 'build', '-f']
     assert Path(build[3]).name == 'generic.Dockerfile'
-    assert build[4:] == ['--build-context', f'nightshift={Path(build[3]).parent}',
+    assert build[4:] == ['--progress=plain', '--build-context', f'nightshift={Path(build[3]).parent}',
                          '-t', 'fixture-replay', str(directory / 'parent')]
+    assert not (directory / 'build.log').exists()
     assert len(runs) == 2 * trials
     for index, argv in enumerate(runs):
         assert_isolated(argv)
@@ -159,6 +160,7 @@ def assert_isolated(argv):
                            ('--tmpfs', '/scratch:rw,noexec,nosuid,size=256m')):
         assert argv[argv.index(flag) + 1] == expected
     assert '--read-only' in argv
+    assert not any(arg.startswith('PYTHONPATH') for arg in argv)
     assert 0 <= int(next(arg.split('=')[1] for arg in argv if arg.startswith('PYTHONHASHSEED='))) < 2**32
     assert argv[argv.index('-m'):][:5] == ['-m', 'pytest', '-q', '-p', 'no:cacheprovider']
     assert argv[argv.index('--junitxml') + 1] == '/scratch/nightshift.xml'
@@ -234,14 +236,55 @@ def test_reports_first_not_counted_on_both_sides(history, tmp_path):
     assert evidence['fix']['first_not_counted'] == dict(returncode=-1, timed_out=True, stderr_tail='timed out')
 
 
+def test_failed_build_saves_full_log_and_reports_last_40_lines(history, tmp_path, capsys):
+    repo, _, fix = history
+    output = tmp_path / 'evidence'
+    lines = [f'build line {i:02}: ' + 'x' * 80 for i in range(60)]
+    log = '\n'.join(lines) + '\n'
+    executor = FakeExecutor([result(1), ExecResult(1, log, '', False)])
+    with pytest.raises(SystemExit, match='2'):
+        main(['qualify', str(repo), '--fix', fix, '--test', SELECTOR, '--image', 'fixture-replay',
+              '--out-dir', str(output)], executor=executor)
+    log_path, = output.glob('*/build.log')
+    assert log_path.read_text() == log
+    error = capsys.readouterr().err
+    assert str(log_path) in error
+    assert error.endswith('\n'.join(lines[-40:]) + '\n')
+    assert lines[-41] not in error
+    assert len(executor.calls) == 2
+
+
 def test_generic_dockerfile_uses_install_script_and_snapshot_version():
     build_dir = Path(__file__).resolve().parents[1] / 'targets/build'
     dockerfile = (build_dir / 'generic.Dockerfile').read_text()
     assert (build_dir / 'generic-install.sh').is_file()
+    assert 'PYTHONPATH=/work' in dockerfile.split()
+    assert '/work/src' not in dockerfile
     assert not any(line.lstrip().startswith('COPY ') for line in dockerfile.splitlines())
     assert '--mount=type=bind,source=.,target=/src,rw' in dockerfile
     assert '--mount=type=bind,from=nightshift,source=generic-install.sh,target=/opt/generic-install.sh' in dockerfile
     assert dockerfile.index('SETUPTOOLS_SCM_PRETEND_VERSION=0.0.0') < dockerfile.index('&& sh /opt/generic-install.sh')
+
+
+def test_generic_install_reads_optional_requirements_from_snapshot(tmp_path):
+    script = Path(__file__).resolve().parents[1] / 'targets/build/generic-install.sh'
+    python = tmp_path / 'fake-python'
+    python.write_text('''#!/bin/sh
+if [ "$1" = "-m" ] && [ "$5" = "-r" ]; then
+    printf '%s\\n' "$6"
+    cat "$6"
+fi
+''')
+    python.chmod(0o755)
+    (tmp_path / 'requirements').mkdir()
+    files = ['dev-requirements.txt', 'requirements-dev.txt', 'test-requirements.txt',
+             'requirements/test-unit.txt', 'requirements/tests.txt', 'requirements/dev.txt']
+    for name in files:
+        (tmp_path / name).write_text('-e .\n-r common.txt\n')
+    (tmp_path / 'requirements/common.txt').touch()
+    completed = subprocess.run(['sh', str(script), str(python)], cwd=tmp_path, check=True,
+                               capture_output=True, text=True, timeout=30)
+    assert completed.stdout.splitlines() == [line for name in files for line in (name, '-e .', '-r common.txt')]
 
 
 def test_reads_real_pytest_xml(tmp_path):

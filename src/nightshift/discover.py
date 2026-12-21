@@ -144,14 +144,18 @@ class DockerDiscoveryExecutor:
         name = f'nightshift-discover-{uuid4().hex}'
         if argv[1] == 'run':
             command[2:2] = ['--name', name]
+        build = argv[1] == 'build'
         try:
-            result = subprocess.run(command, capture_output=True, timeout=timeout_s, errors='replace')
-        except subprocess.TimeoutExpired:
+            result = subprocess.run(command, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT if build else subprocess.PIPE,
+                                    timeout=timeout_s, errors='replace')
+        except subprocess.TimeoutExpired as exc:
             if argv[1] == 'run':
                 _quiet([binary, 'kill', '--', name])
-            return ExecResult(-1, '', 'Docker command timed out', True)
-        # The XML can be much larger than the regular runner's diagnostic tail.
-        return ExecResult(result.returncode, result.stdout, result.stderr[-2000:], False)
+            output = (exc.stdout or b'').decode(errors='replace') if build else ''
+            return ExecResult(-1, output, 'Docker command timed out', True)
+        # The build log and XML can be much larger than the runner's diagnostic tail.
+        return ExecResult(result.returncode, result.stdout, (result.stderr or '')[-2000:], False)
 
 
 def _pytest_argv(spec: TrialSpec, randomly: bool) -> list[str]:
@@ -226,16 +230,21 @@ def _counts(spec: TrialSpec, executor: Executor) -> dict:
     return counts
 
 
-def _image(spec: TrialSpec, executor: Executor) -> None:
+def _image(spec: TrialSpec, executor: Executor, log_path: Path) -> None:
     inspected = executor.run(['docker', 'image', 'inspect', spec.image], 30)
     if not inspected.timed_out and inspected.returncode == 0:
         return
     command = ['docker', 'build', '-f', str(_TEMPLATE),
-               '--build-context', f'nightshift={_TEMPLATE.parent}',
+               '--progress=plain', '--build-context', f'nightshift={_TEMPLATE.parent}',
                '-t', spec.image, str(spec.repo_dir)]
     built = executor.run(command, 1800)
     if built.timed_out or built.returncode:
-        raise ValueError(f'Docker build failed for {spec.image}: {built.stderr_tail}')
+        output = built.stdout_tail
+        if built.stderr_tail:
+            output += ('\n' if output and not output.endswith('\n') else '') + built.stderr_tail
+        log_path.write_text(output, encoding='utf-8')
+        tail = '\n'.join(output.splitlines()[-40:])
+        raise ValueError(f'Docker build failed for {spec.image} (log: {log_path}):\n{tail}')
 
 
 def _archive(repo: Path, commit: str, destination: Path) -> None:
@@ -284,7 +293,7 @@ def qualify(repo: Path, revision: str, test: str, image: str, trials: int, out_d
     _archive(repo, fix, directory / 'fix')
     before = replace(spec, repo_dir=directory / 'parent')
     after = replace(spec, repo_dir=directory / 'fix', kind='candidate')
-    _image(before, executor)
+    _image(before, executor, directory / 'build.log')
     baseline, fixed = _counts(before, executor), _counts(after, executor)
     qualified = baseline['failed'] > 0 and trials == fixed['passed'] == 40
     result = dict(id=case_id, test_id=test, image=image, parent_sha=parent, fix_sha=fix,
