@@ -116,6 +116,8 @@ def _candidate(repo: Path, fix: str, parent: str) -> dict | None:
 
 
 def mine(repo: Path, since: str, limit: int) -> list[dict]:
+    if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9 .,:/+\-]*', since):
+        raise ValueError('Invalid --since date or relative date expression')
     _full_history(repo)
     commits = _git(repo, 'log', '--all', '--no-merges', '--min-parents=1', f'--since={since}',
                    '-i', '-E', f'--grep={_KEYWORDS}', '--format=%H %P')

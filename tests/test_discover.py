@@ -55,12 +55,18 @@ def history(tmp_path):
 def test_mine_cli(history, tmp_path, capsys):
     repo, parent, fix = history
     out = tmp_path / 'mined.json'
-    main(['mine', str(repo), '--limit', '1', '--out', str(out)])
+    main(['mine', str(repo), '--since', '2021-01-01 00:00:00 +0000', '--limit', '1', '--out', str(out)])
     assert capsys.readouterr().out == ''
     assert json.loads(out.read_text()) == [dict(
         fix_sha=fix, parent_sha=parent, files=[TEST_PATH], message='Fix INTERMITTENT tests',
         selectors=[f'{TEST_PATH}::test_function', SELECTOR],
     )]
+
+
+def test_mine_rejects_option_like_since(tmp_path, capsys):
+    with pytest.raises(SystemExit, match='2'):
+        main(['mine', str(tmp_path), '--since=--all'])
+    assert 'Invalid --since' in capsys.readouterr().err
 
 
 def result(code, *cases, timeout=False):
