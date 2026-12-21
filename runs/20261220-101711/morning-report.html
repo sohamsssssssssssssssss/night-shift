@@ -10,20 +10,57 @@ pre {padding: 1rem; overflow: auto; background: #8882; font-size: .9rem}
 a {color: #1460a4} @media (prefers-color-scheme: dark) {a {color: #8ed5ff}}
 strong {display: inline-block; margin-right: 1rem}
 </style></head><body><h1>Night Shift · Morning report</h1>
-<p>2026-12-20 15:47:12 IST → 2026-12-20 16:47:12 IST · Real Docker executor · Cases: 1</p>
-<p><strong>VERIFIED 1</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><h2>What needs Sam</h2><ul><li>Review before merging · <a href="#case-0">tests/test_from_thread.py::TestRunAsyncFromThread::[redacted]</a></li></ul>
-<article id="case-0"><h2>tests/test_from_thread.py::TestRunAsyncFromThread::[redacted]</h2>
+<section aria-label="Run summary"><h2>Run at a glance</h2>
+<p>2026-12-20 15:47:12 IST → 2026-12-20 16:47:12 IST · Real Docker executor · Duration: 1h 00m 00s</p>
+<p>Cases: 1 · Candidate trials: 4,471 · Failures: 0 · Errors: 0
+ · Tirion calls: 1</p>
+<p><strong>VERIFIED 1</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><p>Per verified fix: 1.00 Tirion calls · 0m 25.5s Tirion time · 4,621.00 trials</p><p>Draft PRs: 1<br><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/1">Draft PR #1</a> · Sonar gate: UNAVAILABLE · Sonar not confirmed · Open issues: None recorded</p>
+</section>
+<h2>What needs Sam</h2><ul><li>Review before merging · <a href="#case-0">tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling</a></li></ul>
+<article id="case-0"><h2>tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling</h2>
 <p>Engineer model: chatgpt/gpt-6.2-sol</p>
 <p><strong>VERIFIED</strong>Rule: Zero failures; 95% upper bound below 5%</p>
 <p>Baseline: 2/150 failed · Clopper–Pearson 95% interval: 0.16%–4.73%<br>
 Candidate: 4471 trials · 4471 passed · 0 failed · 0 errors<br>
 Validator: Passed</p>
-<pre>--- a/tests/test_from_thread.py&#10;+++ b/tests/test_from_thread.py&#10;@@ -41,18 +41,22 @@&#10; &#10;     def [redacted](self):&#10;         async def main():&#10;-            thread_ids = set()&#10;+            threads = set()&#10;             for _ in range(5):&#10;-                thread_ids.add(await to_thread.run_sync(threading.get_ident))&#10;+                threads.add(await to_thread.run_sync(threading.current_thread))&#10; &#10;             # Expects that all the work has been done in the same worker thread&#10;-            assert len(thread_ids) == 1&#10;-            assert thread_ids.pop() != threading.get_ident()&#10;+            assert len(threads) == 1&#10;+            worker = threads.pop()&#10;+            assert worker.ident != threading.get_ident()&#10;             assert threading.active_count() == initial_count + 1&#10;-&#10;-        # The thread should not exist after the event loop has been closed&#10;+            return worker&#10;+&#10;         initial_count = threading.active_count()&#10;-        run(main, backend=&#x27;asyncio&#x27;)&#10;+        worker = run(main, backend=&#x27;asyncio&#x27;)&#10;+        # Loop shutdown signals the worker to exit but does not wait for it.&#10;+        worker.join(timeout=5)&#10;+        assert not worker.is_alive()&#10;         assert threading.active_count() == initial_count&#10; &#10;     async def [redacted](self):</pre>
+<p>Time to first verdict: 2m 07.9s · Tirion calls: 1</p>
+<p>Cost: 1 Tirion calls · Tirion time: 0m 25.5s · Tirion tokens: not recorded · Docker trials: 4,621</p>
+<pre>--- a/tests/test_from_thread.py
++++ b/tests/test_from_thread.py
+@@ -41,18 +41,22 @@
+ 
+     def test_run_sync_from_thread_pooling(self):
+         async def main():
+-            thread_ids = set()
++            threads = set()
+             for _ in range(5):
+-                thread_ids.add(await to_thread.run_sync(threading.get_ident))
++                threads.add(await to_thread.run_sync(threading.current_thread))
+ 
+             # Expects that all the work has been done in the same worker thread
+-            assert len(thread_ids) == 1
+-            assert thread_ids.pop() != threading.get_ident()
++            assert len(threads) == 1
++            worker = threads.pop()
++            assert worker.ident != threading.get_ident()
+             assert threading.active_count() == initial_count + 1
+-
+-        # The thread should not exist after the event loop has been closed
++            return worker
++
+         initial_count = threading.active_count()
+-        run(main, backend=&#x27;asyncio&#x27;)
++        worker = run(main, backend=&#x27;asyncio&#x27;)
++        # Loop shutdown signals the worker to exit but does not wait for it.
++        worker.join(timeout=5)
++        assert not worker.is_alive()
+         assert threading.active_count() == initial_count
+ 
+     async def test_run_async_from_thread_exception(self):</pre>
 <p><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/1">Draft PR #1</a> · Sonar gate: UNAVAILABLE · Sonar not confirmed · Open issues: None recorded<br>Sonar revision: not attempted</p></article>
-<section><h2>Timeline</h2><ol><li>2026-12-20T10:18:51.451Z · [redacted] · engineer · tirion.exit {&quot;exitCode&quot;: 0, &quot;retry&quot;: false}</li><li>2026-12-20T11:05:18.445Z · 20261220-101711 · night · crash.detected {}</li><li>2026-12-20T11:05:18.449Z · 20261220-101711 · night · run.resumed {&quot;pid&quot;: 50628, &quot;simulated&quot;: false}</li></ol></section>
+<section><h2>Timeline</h2><ol><li>15:48:25 IST · Case 1 · Baseline done: 2/150 failed</li><li>15:49:20 IST · Case 1 · First verdict: VERIFIED</li><li>16:04:26 IST · Draft PR opened (first observed at Sonar gate): https://github.com/sohamsssssssssssssssss/anyio/pull/1</li><li>16:04:26 IST · Case 1 · Sonar gate: UNAVAILABLE · https://github.com/sohamsssssssssssssssss/anyio/pull/1</li><li>16:35:18 IST · crash.detected</li><li>16:35:18 IST · run.resumed</li><li>16:47:12 IST · ENVELOPE_BLOCK: max_hours reached</li><li>16:47:12 IST · run.finished</li><li>222 verification rounds</li></ol></section>
 <section><h2>Honest limits</h2>
-<p>Simulated trials illustrate the workflow; only a real executor tests the patch.
-The validator can miss dynamic aliases, indirect retries and semantic weakening.
+<p>The validator can miss dynamic aliases, indirect retries and semantic weakening.
 Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
 <footer>Night shift clocked out at 16:47 IST. Coffee is on you.</footer>
 </body></html>

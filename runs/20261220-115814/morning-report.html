@@ -14,7 +14,7 @@ strong {display: inline-block; margin-right: 1rem}
 <p>2026-12-20 17:28:15 IST → 2026-12-20 23:43:15 IST · Real Docker executor · Duration: 6h 15m 00s</p>
 <p>Cases: 3 · Candidate trials: 36,806 · Failures: 0 · Errors: 0
  · Tirion calls: 3</p>
-<p><strong>VERIFIED 2</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 1</strong></p><p>Draft PRs: 3<br><a href="https://github.com/sohamsssssssssssssssss/click/pull/1">Draft PR #1</a> · Sonar gate: OK · Open issues: None recorded<br><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/2">Draft PR #2</a> · Sonar gate: ERROR · Open issues: Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.; Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.<br><a href="https://github.com/sohamsssssssssssssssss/trio/pull/1">Draft PR #1</a> · Sonar gate: OK · Open issues: None recorded</p>
+<p><strong>VERIFIED 2</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 1</strong></p><p>Per verified fix: 1.50 Tirion calls · 1m 00.6s Tirion time · 18,628.00 trials</p><p>Draft PRs: 3<br><a href="https://github.com/sohamsssssssssssssssss/click/pull/1">Draft PR #1</a> · Sonar gate: OK · Open issues: None recorded<br><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/2">Draft PR #2</a> · Sonar gate: ERROR · Open issues: Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.; Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.<br><a href="https://github.com/sohamsssssssssssssssss/trio/pull/1">Draft PR #1</a> · Sonar gate: OK · Open issues: None recorded</p>
 <p>Maintainer file overlap: same: 3</p></section>
 <h2>What needs Sam</h2><ul><li>Investigate · <a href="#case-1">tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling</a></li><li>Review before merging · <a href="#case-0">tests/test_utils.py::test_echo_via_pager</a></li><li>Review before merging · <a href="#case-2">trio/tests/test_scheduler_determinism.py::test_the_trio_scheduler_is_not_deterministic</a></li></ul>
 <article id="case-0"><h2>tests/test_utils.py::test_echo_via_pager</h2>
@@ -24,6 +24,7 @@ strong {display: inline-block; margin-right: 1rem}
 Candidate: 12279 trials · 12279 passed · 0 failed · 0 errors<br>
 Validator: Passed</p>
 <p>Time to first verdict: 3m 16.6s · Tirion calls: 1</p>
+<p>Cost: 1 Tirion calls · Tirion time: 0m 42.2s · Tirion tokens: not recorded · Docker trials: 12,429</p>
 <pre>--- a/tests/test_utils.py
 +++ b/tests/test_utils.py
 @@ -1,5 +1,6 @@
@@ -291,6 +292,7 @@ Validator: Passed</p>
 Candidate: 12268 trials · 12268 passed · 0 failed · 0 errors<br>
 Validator: Passed</p>
 <p>Time to first verdict: 2m 13.9s · Tirion calls: 1</p>
+<p>Cost: 1 Tirion calls · Tirion time: 0m 32.6s · Tirion tokens: not recorded · Docker trials: 12,418</p>
 <pre>--- a/tests/test_from_thread.py
 +++ b/tests/test_from_thread.py
 @@ -41,18 +41,22 @@
@@ -390,6 +392,7 @@ Validator: Passed</p>
 Candidate: 12259 trials · 12259 passed · 0 failed · 0 errors<br>
 Validator: Passed</p>
 <p>Time to first verdict: 1m 42.2s · Tirion calls: 1</p>
+<p>Cost: 1 Tirion calls · Tirion time: 0m 46.5s · Tirion tokens: not recorded · Docker trials: 12,409</p>
 <pre>--- a/trio/tests/test_scheduler_determinism.py
 +++ b/trio/tests/test_scheduler_determinism.py
 @@ -1,3 +1,5 @@
