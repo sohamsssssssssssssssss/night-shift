@@ -142,7 +142,7 @@ def test_qualify_cli(history, tmp_path, capsys, parent_result, fix_result, trial
     assert inspect == ['docker', 'image', 'inspect', 'fixture-replay']
     assert build[:3] == ['docker', 'build', '-f']
     assert Path(build[3]).name == 'generic.Dockerfile'
-    assert build[4:] == ['--build-context', f'discovery_tools={Path(build[3]).parent}',
+    assert build[4:] == ['--build-context', f'nightshift={Path(build[3]).parent}',
                          '-t', 'fixture-replay', str(directory / 'parent')]
     assert len(runs) == 2 * trials
     for index, argv in enumerate(runs):
@@ -238,7 +238,10 @@ def test_generic_dockerfile_uses_install_script_and_snapshot_version():
     build_dir = Path(__file__).resolve().parents[1] / 'targets/build'
     dockerfile = (build_dir / 'generic.Dockerfile').read_text()
     assert (build_dir / 'generic-install.sh').is_file()
-    assert dockerfile.index('SETUPTOOLS_SCM_PRETEND_VERSION=0.0.0') < dockerfile.index('&& sh /usr/local/bin/generic-install.sh')
+    assert not any(line.lstrip().startswith('COPY ') for line in dockerfile.splitlines())
+    assert '--mount=type=bind,source=.,target=/src,rw' in dockerfile
+    assert '--mount=type=bind,from=nightshift,source=generic-install.sh,target=/opt/generic-install.sh' in dockerfile
+    assert dockerfile.index('SETUPTOOLS_SCM_PRETEND_VERSION=0.0.0') < dockerfile.index('&& sh /opt/generic-install.sh')
 
 
 def test_reads_real_pytest_xml(tmp_path):

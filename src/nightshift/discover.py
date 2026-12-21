@@ -231,7 +231,7 @@ def _image(spec: TrialSpec, executor: Executor) -> None:
     if not inspected.timed_out and inspected.returncode == 0:
         return
     command = ['docker', 'build', '-f', str(_TEMPLATE),
-               '--build-context', f'discovery_tools={_TEMPLATE.parent}',
+               '--build-context', f'nightshift={_TEMPLATE.parent}',
                '-t', spec.image, str(spec.repo_dir)]
     built = executor.run(command, 1800)
     if built.timed_out or built.returncode:
