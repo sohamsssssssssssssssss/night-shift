@@ -10,19 +10,33 @@ pre {padding: 1rem; overflow: auto; background: #8882; font-size: .9rem}
 a {color: #1460a4} @media (prefers-color-scheme: dark) {a {color: #8ed5ff}}
 strong {display: inline-block; margin-right: 1rem}
 </style></head><body><h1>Night Shift · Morning report</h1>
-<p>2026-12-19 23:48:13 IST → 2026-12-20 06:03:13 IST · Real Docker executor · Cases: 1</p>
-<p><strong>VERIFIED 1</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><h2>What needs Sam</h2><ul><li>Review before merging · <a href="#case-0">tests/test_hash.py</a></li></ul>
+<section aria-label="Run summary"><h2>Run at a glance</h2>
+<p>2026-12-19 23:48:13 IST → 2026-12-20 06:03:13 IST · Real Docker executor · Duration: 6h 15m 00s</p>
+<p>Cases: 1 · Candidate trials: 95,607 · Failures: 0 · Errors: 0
+ · Tirion calls: 1</p>
+<p><strong>VERIFIED 1</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><p>Per verified fix: 1.00 Tirion calls · 0m 24.8s Tirion time · 95,619.00 trials</p><p>Draft PRs: 0</p>
+</section>
+<h2>What needs Sam</h2><ul><li>Review before merging · <a href="#case-0">tests/test_hash.py</a></li></ul>
 <article id="case-0"><h2>tests/test_hash.py</h2>
+
 <p><strong>VERIFIED</strong>Rule: Zero failures; 95% upper bound below 5%</p>
 <p>Baseline: 6/12 failed · Clopper–Pearson 95% interval: 21.09%–78.91%<br>
 Candidate: 95607 trials · 95607 passed · 0 failed · 0 errors<br>
 Validator: Passed</p>
-<pre>--- a/tests/test_hash.py&#10;+++ b/tests/test_hash.py&#10;@@ -2,4 +2,4 @@&#10; &#10; &#10; def test_shift_order() -&gt; None:&#10;-    assert list(shifts()) == [&quot;day&quot;, &quot;night&quot;]&#10;+    assert sorted(shifts()) == [&quot;day&quot;, &quot;night&quot;]</pre>
+<p>Time to first verdict: 0m 40.2s · Tirion calls: 1</p>
+<p>Cost: 1 Tirion calls · Tirion time: 0m 24.8s · Tirion tokens: not recorded · Docker trials: 95,619</p>
+<pre>--- a/tests/test_hash.py
++++ b/tests/test_hash.py
+@@ -2,4 +2,4 @@
+ 
+ 
+ def test_shift_order() -&gt; None:
+-    assert list(shifts()) == [&quot;day&quot;, &quot;night&quot;]
++    assert sorted(shifts()) == [&quot;day&quot;, &quot;night&quot;]</pre>
 <p>No draft PR · Sonar not applicable</p></article>
-<section><h2>Timeline</h2><ol><li>2026-12-19T18:18:41.394Z · hash-20261219-181813 · engineer · tirion.exit {&quot;exitCode&quot;: 0, &quot;retry&quot;: false}</li></ol></section>
+<section><h2>Timeline</h2><ol><li>23:48:16 IST · Case 1 · Baseline done: 6/12 failed</li><li>23:48:53 IST · Case 1 · First verdict: VERIFIED</li><li>06:03:13 IST · Case 1 · ENVELOPE_BLOCK: max_hours reached</li><li>06:03:13 IST · run.finished</li><li>4,778 verification rounds</li></ol></section>
 <section><h2>Honest limits</h2>
-<p>Simulated trials illustrate the workflow; only a real executor tests the patch.
-The validator can miss dynamic aliases, indirect retries and semantic weakening.
+<p>The validator can miss dynamic aliases, indirect retries and semantic weakening.
 Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
 <footer>Night shift clocked out at 06:03 IST. Coffee is on you.</footer>
 </body></html>
