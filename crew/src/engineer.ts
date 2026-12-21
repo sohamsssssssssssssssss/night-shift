@@ -48,6 +48,7 @@ export function buildEngineerPrompt(test: string, baseline: JsonObject, issues?:
     'Use only file inspection and apply_patch. Do not run shell commands or tests; the Docker auditor runs pytest separately.',
     'Never add skip, xfail, flaky or retry. Never delete or weaken asserts, loosen tolerances, or catch broad exceptions.',
     'Make the smallest change that removes the nondeterminism. Change only the lines that cause it.',
+    'Keep exercising the same real code path. Do not replace the code under test, subprocesses, or the source of randomness with a mock or stub.',
     'Do not refactor, rename, reorder, reformat, add helpers, add comments, or touch unrelated tests.',
     'Prefer a fix of 10 changed lines or fewer; go larger only if smaller cannot work, and say why in the explanation.',
     'Reply with a one-paragraph explanation of the change. If blocked, quote the exact tool error and path.',

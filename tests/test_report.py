@@ -68,6 +68,19 @@ def test_mixed_report(monkeypatch):
     assert f'{low:.2%}–{high:.2%}' in html
 
 
+@pytest.mark.parametrize('explicit,gap,active', [(True, '4m', '6m'), (False, '3m', '7m')])
+def test_report_heartbeat_gaps(explicit, gap, active):
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    summary.update(start='2026-12-20T00:00:00+00:00', end='2026-12-20T00:10:00+00:00')
+    events = [dict(ts=f'2026-12-20T00:{minute}:00+00:00', event='heartbeat', data={}, job='night')
+              for minute in ('00', '01', '05', '06')]
+    if explicit:
+        events.insert(2, dict(events[2], event='clock.gap', data={'seconds': 240}))
+    banner = render(summary, events).split('<article')[0]
+    assert f'Heartbeat gaps: {gap}' in banner
+    assert f'Estimated active time: {active}' in banner
+
+
 @pytest.mark.parametrize('verified', [0, 2])
 def test_report_costs_and_per_fix_average(verified):
     summary = json.loads((DEMO / 'summary.json').read_text())

@@ -1,6 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ $(uname -s) == Darwin && ${NIGHTSHIFT_ALLOW_BATTERY:-0} != 1 ]]; then
+    if ! pmset -g batt | grep -q 'AC Power'; then
+        echo 'Plug in the charger and keep the lid open' >&2
+        exit 1
+    fi
+fi
 plan=${1:-night-plan.json}
 id=$(date -u +%Y%m%d-%H%M%S)
 dir="$PWD/runs/$id"

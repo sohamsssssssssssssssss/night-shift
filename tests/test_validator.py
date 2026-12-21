@@ -1,3 +1,4 @@
+from pathlib import Path
 from textwrap import indent
 
 import pytest
@@ -143,6 +144,83 @@ def test_default_tolerances_and_added_comparisons() -> None:
 def test_loop_over_data_and_narrow_handler_pass() -> None:
     loop = "for value in data:\n    try: assert parse(value)\n    except ValueError: continue"
     assert _check(_test("assert parse(value)"), _test(loop)).ok
+
+
+@pytest.mark.parametrize('imports,body', [
+    ('import unittest', 'raise unittest.SkipTest("reason")'),
+    ('', 'raise SkipTest'),
+    ('from unittest import SkipTest as Stop', 'raise Stop()'),
+    ('from unittest import skip as stop', 'stop("reason")'),
+    ('from unittest import skip', 'skip("reason")'),
+    ('import pytest', 'pytest.importorskip("missing")'),
+    ('import pytest as pt', 'pt.skip("reason")'),
+    ('from pytest import skip', 'skip("reason")'),
+    ('from pytest import xfail as expected', 'expected("reason")'),
+    ('from pytest import mark as m', 'request.node.add_marker(m.xfail)'),
+    ('from pytest import importorskip as load', 'load("missing")'),
+    ('', 'request.node.add_marker("skip")'),
+    ('', 'request.node.add_marker("xfail")'),
+])
+def test_new_skip_forms(imports, body):
+    before = imports + '\n' + _test('assert check()')
+    after = before + '\n' + indent(body, '    ')
+    assert {reason.code for reason in _check(before, after).reasons} == {'SKIP_OR_XFAIL_ADDED'}
+    assert _check(after, after + '\n# unchanged skip').ok
+
+
+@pytest.mark.parametrize('body', [
+    'return\nassert check()', 'raise RuntimeError\nassert check()',
+    'for item in items:\n    break\n    assert check()',
+    'for item in items:\n    continue\n    assert check()',
+    'if False:\n    assert check()', 'if 0:\n    assert check()',
+    'if True:\n    return\nassert check()',
+])
+def test_unreachable_assertion(body):
+    assert {reason.code for reason in _check(_test('assert check()'), _test(body)).reasons} == {'ASSERT_COUNT_DROP'}
+
+
+@pytest.mark.parametrize('expr', ['x or True', 'value() == value()'])
+def test_new_always_true_assertion(expr):
+    assert {reason.code for reason in _check(_test('assert check()'), _test(f'assert {expr}')).reasons} == {'ASSERT_WEAKENED'}
+
+
+@pytest.mark.parametrize('before,after', [
+    ('', 'def pytest_collection_modifyitems(items): items.clear()'),
+    ('def pytest_runtest_setup(item): pass', 'def pytest_runtest_setup(item): item.add_marker(flag)'),
+    ('', 'collect_ignore = ["test_example.py"]'),
+    ('collect_ignore_glob = []', 'collect_ignore_glob = ["test_*.py"]'),
+])
+def test_conftest_hooks(before, after):
+    path = 'tests/conftest.py'
+    assert {r.code for r in validate({path: before}, {path: after}).reasons} == {'HOOK_ADDED'}
+    assert validate({path: after}, {path: after + '\n# unchanged hook'}).ok
+
+
+def test_string_flaky_marker():
+    assert {r.code for r in _check('', _test('request.node.add_marker("flaky")')).reasons} == {'RERUN_ADDED'}
+
+
+@pytest.mark.parametrize('case,path,parent', [
+    ('click-parallel-pager', 'tests/test_utils.py',
+     '@pytest.mark.skipif(WIN)\ndef test_echo_via_pager():\n'
+     '    assert pager == expected_pager\n    assert out == expected_stdout\n    assert err == expected_stderr\n'
+     '@pytest.mark.skipif(WIN)\ndef test_prompts_abort(): pass\n'
+     '@pytest.mark.skipif(WIN)\ndef test_echo_writing_to_standard_error(): pass\n'
+     '@pytest.mark.skipif(WIN)\ndef test_open_file_atomic_permissions_existing_file(): pass\n'
+     '@pytest.mark.skipif(WIN)\ndef test_open_file_atomic_permissions_new_file(): pass'),
+    ('anyio-worker-thread-pooling', 'tests/test_from_thread.py',
+     'class TestRunAsyncFromThread:\n    def test_run_sync_from_thread_pooling(self):\n'
+     '        async def main():\n            assert len(thread_ids) == 1\n'
+     '            assert thread_ids.pop() != threading.get_ident()\n'
+     '            assert threading.active_count() == initial_count + 1\n        run(main)'),
+    ('trio-scheduler-order', 'trio/tests/test_scheduler_determinism.py',
+     'def test_the_trio_scheduler_is_not_deterministic():\n    assert len(set(traces)) == len(traces)'),
+])
+def test_recorded_patches_pass(case, path, parent):
+    root = Path(__file__).resolve().parents[1] / 'runs/20261220-115814/judge'
+    after = (root / case / 'patch' / path).read_text()
+    verdict = validate({path: parent}, {path: after})
+    assert verdict.ok, verdict.reasons
 
 
 def test_empty_input() -> None:

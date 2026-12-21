@@ -13,6 +13,7 @@ type RejectedValidation = { ok: false; reasons: { code: string; path: string; de
 
 export type Progress = {
   validation?: RejectedValidation;
+  baseline_trials_needed?: number | null;
   job: string; round: number; restart?: number; deadline?: number; decision?: string; reasons?: string[];
   total: number; pr?: string; blocked?: boolean; upper?: number;
   sonar?: SonarGate; sonar_history?: SonarGate[]; sonar_revisions?: number; sonar_until?: number;
@@ -88,7 +89,8 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
   const dir = jobDirectory(job);
   const patch = patchPath(dir);
   const deadline = row.deadline!;
-  const target = Math.min(item.max_candidate_trials, round ? row.total + 20 : 59);
+  const trialTarget = (required?: number | null) =>
+    Math.min(item.max_candidate_trials, Math.max(59, required ?? 0, round ? row.total + 20 : 0));
   const record = join(dir, 'engineer/engineer.json');
   const engineerResult = () => JSON.parse(readFileSync(record, 'utf8'));
 
@@ -178,7 +180,8 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
     }
     if (result.status !== 'ready') return;
     await guard('step');
-    await baseline(revisionJob);
+    const revisedBaseline = await baseline(revisionJob);
+    const target = trialTarget(Math.max(original.trials_needed ?? 0, revisedBaseline.trials_needed ?? 0, row.total));
     try {
       await guard('patch', revisionJob);
     } catch (error) {
@@ -210,6 +213,7 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
     activity('baseline', async () => {
       mkdirSync(dir, { recursive: true });
       const result = await baseline();
+      row.baseline_trials_needed = result.trials_needed ?? null;
       emit('baseline.complete', { total: result.total, failed: result.failed });
     }),
     activity('engineer', async () => {
@@ -228,10 +232,14 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
     try {
       await guard('patch');
     } catch (error) {
-      if (resultRecord.source !== 'planted' || !(error instanceof EnvelopeRefusal) || !error.validation) throw error;
+      if (!(error instanceof EnvelopeRefusal) || !error.validation) throw error;
       row.validation = error.validation;
       return;
     }
+    if (row.baseline_trials_needed === undefined) {
+      row.baseline_trials_needed = (await baseline()).trials_needed ?? null;
+    }
+    const target = trialTarget(row.baseline_trials_needed);
     const result = await stage('candidate', ['--patch', patch, '--candidate-n', String(target), '--cumulative']);
     emit('candidate.complete', { target, skipped: result.summary.skipped_existing });
   }));

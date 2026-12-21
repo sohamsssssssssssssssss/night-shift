@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nightshift.case import StageConfig, StageRecord, _load_stage, main
+from nightshift.case import Case, StageConfig, StageRecord, _load_stage, main, run_case
 from nightshift.ledger import list_jobs, open_ledger
 from nightshift.runner import ExecResult, TrialSpec
 
@@ -31,7 +31,7 @@ class FakeExecutor:
         if code is None:
             raise KeyboardInterrupt
         self.calls.append((root.name, int(seed.split("=")[1])))
-        return ExecResult(code, "", "", False)
+        return ExecResult(code, "1 passed in 0.01s" if code == 0 else "", "", False)
 
 
 def _args(db: Path, patch: str) -> list[str]:
@@ -108,6 +108,7 @@ def test_stages(tmp_path: Path, capsys: pytest.CaptureFixture[str], patch: str, 
         main(stage, executor=FakeExecutor(tmp_path))
         assert json.loads(capsys.readouterr().out) == results[-1]
     assert results[0]["failed"] == 1
+    assert results[0]["trials_needed"] == 59
     assert results[1]["summary"]["passed"] == (59 if patch == "sort" else 0)
     assert results[2]["decision"] == expected
     with closing(open_ledger(db)) as conn:
@@ -125,7 +126,7 @@ def test_engineer_evidence_and_escalation(tmp_path: Path, capsys: pytest.Capture
     class Failures(FakeExecutor):
         def run(self, argv: list[str], timeout_s: int) -> ExecResult:
             code = super().run(argv, timeout_s).returncode
-            return ExecResult(code, "x" * 2500, f"trial {len(self.calls)}", False)
+            return ExecResult(code, "x" * 2500 if code else "1 passed in 0.01s", f"trial {len(self.calls)}", False)
 
     for worker in (Failures(tmp_path, 1, 1, 0), FakeExecutor(tmp_path)):
         main(baseline, executor=worker)
@@ -142,7 +143,9 @@ def test_stage_record_round_trip(tmp_path: Path, capsys: pytest.CaptureFixture[s
     main(["baseline", "--db", str(db), "--job", "demo", "--repo", str(DEMO),
           "--test", TARGET, "--image", "img", "--baseline-n", "2", "--hashseed-random"],
          executor=FakeExecutor(tmp_path, 1, 0))
-    baseline = capsys.readouterr().out.strip()
+    baseline = json.loads(capsys.readouterr().out)
+    assert baseline.pop('trials_needed') == 59
+    baseline = json.dumps(baseline)
     with closing(open_ledger(db)) as conn:
         job, encoded = conn.execute("SELECT job, config FROM stages").fetchone()
         digest = json.loads(encoded)[5]
@@ -150,6 +153,29 @@ def test_stage_record_round_trip(tmp_path: Path, capsys: pytest.CaptureFixture[s
         expected = StageRecord(job, "demo", config, baseline, None, None)
         assert _load_stage(conn, job) == expected
         assert _load_stage(conn, "demo") == expected
+
+
+@pytest.mark.parametrize('path,source,reason', [
+    ('test_x.py', 'from unittest import SkipTest\ndef test_x(): raise SkipTest', 'SKIP_OR_XFAIL_ADDED'),
+    ('test_x.py', 'def test_x():\n    return\n    assert check()', 'ASSERT_COUNT_DROP'),
+    ('conftest.py', 'def pytest_collection_modifyitems(items): items.clear()', 'HOOK_ADDED'),
+])
+def test_run_case_blocks_trust_regressions(tmp_path, path, source, reason):
+    repo, patch = tmp_path / 'repo', tmp_path / 'patch'
+    repo.mkdir()
+    patch.mkdir()
+    (repo / 'test_x.py').write_text('def test_x(): assert check()')
+    (patch / path).write_text(source)
+
+    class BaselineOnly:
+        def run(self, argv, timeout_s):
+            assert '/baseline:/work:ro' in argv[argv.index('-v') + 1]
+            return ExecResult(1, '', '', False)
+
+    outcome = run_case(tmp_path / 'ledger.sqlite3', Case(repo, 'test_x.py::test_x', 'img', patch, 1, 59),
+                       BaselineOnly())
+    assert outcome.decision == 'rejected'
+    assert reason in outcome.reasons
 
 
 def test_interrupted_stages(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

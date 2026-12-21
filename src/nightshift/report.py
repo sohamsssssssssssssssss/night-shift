@@ -368,7 +368,16 @@ def _per_fix(summary: dict, metrics: list[dict], verified: int) -> str:
     return f'Per verified fix: {calls / verified:,.2f} Tirion calls · {time} Tirion time · {trials / verified:,.2f} trials'
 
 
-def _banner(summary: dict, comparisons: dict, window: str, mode: str, metrics: list[dict]) -> str:
+def _gap_seconds(events: list[dict]) -> float:
+    gaps = [event['data']['seconds'] for event in events if event.get('event') == 'clock.gap']
+    if gaps:
+        return sum(gaps)
+    heartbeats = [datetime.fromisoformat(event['ts']) for event in events if event.get('event') == 'heartbeat']
+    intervals = ((right - left).total_seconds() for left, right in zip(heartbeats, heartbeats[1:]))
+    return sum(seconds - 60 for seconds in intervals if seconds > 120)
+
+
+def _banner(summary: dict, comparisons: dict, window: str, mode: str, metrics: list[dict], gap: float) -> str:
     cases = summary['cases']
     counts = Counter(map(_decision, cases))
     verdicts = dict.fromkeys([*(d.name for d in Decision), *(key.upper() for key in counts)])
@@ -384,8 +393,10 @@ def _banner(summary: dict, comparisons: dict, window: str, mode: str, metrics: l
     sizes = [sum(_patch_size(case['diff'])) for case in cases if case.get('diff')]
     median_line = f'<p>Median patch size: {median(sizes):g} changed lines</p>' if sizes else ''
     duration = _elapsed(summary['start'], summary['end'])
+    wall = (datetime.fromisoformat(summary['end']) - datetime.fromisoformat(summary['start'])).total_seconds()
+    timing = f' · Heartbeat gaps: {_duration(gap)} · Estimated active time: {_duration(max(0, wall - gap))}' if gap else ''
     return f"""<section aria-label="Run summary"><h2>Run at a glance</h2>
-<p>{escape(window)} · {mode} · Duration: {duration}</p>
+<p>{escape(window)} · {mode} · Duration: {duration}{timing}</p>
 <p>Cases: {len(cases)} · Candidate trials: {trials:,} · Failures: {failures:,} · Errors: {errors:,}
  · Tirion calls: {summary.get('calls', 'Not recorded')}</p>
 <p>{totals}</p><p>{_per_fix(summary, metrics, counts['verified'])}</p><p>Draft PRs: {len(drafts)}{f'<br>{links}' if links else ''}</p>
@@ -414,7 +425,7 @@ def render(summary: dict, events: list[dict], judge: dict | None = None) -> str:
     articles = ''.join(_case(case, i, _comparison(comparisons.get(case['test']), executor, jobs), metrics[i], jobs)
                        for i, case in enumerate(cases))
     return f"""{_HEADER}
-{_banner(summary, comparisons, window, mode, metrics)}
+{_banner(summary, comparisons, window, mode, metrics, _gap_seconds(events))}
 <h2>What needs Sam</h2><ul>{actions}</ul>
 {articles}
 <section><h2>Timeline</h2>{timeline}</section>
