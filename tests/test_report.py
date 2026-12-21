@@ -5,11 +5,38 @@ from unittest.mock import patch
 
 import pytest
 
-from nightshift.report import generate, render
+from nightshift.report import _patch_size, generate, render
 from nightshift.stats import cp_interval
 
 
 DEMO = Path(__file__).resolve().parents[1] / 'docs/sample-report'
+
+
+@pytest.mark.parametrize(('diff', 'size'), [
+    ('', (0, 0)),
+    ('--- a/test_a.py\n+++ b/test_a.py\n', (0, 0)),
+    ('--- a/test_a.py\n+++ b/test_a.py\n@@ -1 +1 @@\n--- removed\n+++ added\n'
+     '--- /dev/null\n+++ b/test_b.py\n@@ -0,0 +1,2 @@\n+first\n+second\n', (3, 1)),
+])
+def test_patch_size(diff, size):
+    assert _patch_size(diff) == size
+
+
+def test_report_patch_sizes():
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    summary['cases'] = [
+        {'test': 'first', 'diff': '@@ -1 +1 @@\n-old\n+new\n'},
+        {'test': 'second', 'diff': '@@ -1 +1,2 @@\n-old\n+new\n+extra\n'},
+        {'test': 'third', 'diff': ''},
+    ]
+    banner, first, second, third = render(summary, []).split('<article')
+    assert 'Median patch size: 2.5 changed lines' in banner
+    assert 'Patch size: +1/-1</p>\n<pre>' in first
+    assert 'Patch size: +2/-1</p>\n<pre>' in second
+    assert 'Patch size: no patch' in third
+    assert 'Maintainer fix:' not in first + second + third
+    summary['cases'] = summary['cases'][2:]
+    assert 'Median patch size:' not in render(summary, [])
 
 
 def test_mixed_report(monkeypatch):
