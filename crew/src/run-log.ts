@@ -12,7 +12,7 @@ export function scrub(text: string) {
     if (sensitive.test(line) || /\b[A-Z_]+=[^=]/.test(line)) {
       return '[redacted]';
     }
-    return line.replace(/(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA|eyJ|squ_)[\w.+/=-]+|[\w+-]{32,}/g, '[redacted]');
+    return line.replace(/(?<![A-Za-z0-9_-])(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA|eyJ|sq[pau]_|glpat-|AIza|hf_|ya29\.|xapp-|npm_|pypi-)[\w.+/=-]+|[\w+-]{32,}/g, '[redacted]');
   }).join('\n');
 }
 

@@ -95,6 +95,37 @@ def test_reject_json_outside_checkout(tmp_path):
             _read(root, path)
 
 
+@pytest.mark.parametrize('saved', [
+    None, [], {}, {'plan': []}, {'plan': {'cases': []}},
+    {'plan': {'cases': {}}, 'cases': []},
+    {'plan': {'cases': []}, 'cases': {}},
+    {'plan': {'cases': [None]}, 'cases': [{}]},
+    {'plan': {'cases': [{'test_id': 'test_public'}]}, 'cases': [None]},
+    {'plan': {'cases': [{'test_id': 'test_public'}]}, 'cases': [{'job': []}]},
+    {'plan': {'cases': [{'test_id': 'test_public'}]}, 'cases': [{'validation': {'ok': False}}]},
+    {'plan': {'cases': [{}]}, 'cases': [{}]},
+    {'plan': {'cases': [{'test_id': 3}]}, 'cases': [{}]},
+])
+def test_malformed_checkpoint_for_report_and_judge(tmp_path, capsys, saved):
+    run = tmp_path / 'runs/fixture'
+    write(run, 'summary.json', json.dumps({
+        'start': '2026-12-19T18:00:00Z', 'end': '2026-12-19T19:00:00Z',
+        'simulated': True, 'cases': [{'test': '[redacted]'}],
+    }))
+    write(run, 'events.jsonl', '')
+    write(tmp_path, 'state/night/fixture/checkpoint.json', json.dumps(saved))
+    write(tmp_path, 'targets.json', '[]')
+    write(tmp_path, 'plan.json', '{"cases": []}')
+    assert '<h2>[redacted]</h2>' in generate(run).read_text()
+    assert capsys.readouterr().err == 'note: checkpoint unreadable, test names stay redacted\n'
+    with pytest.raises(SystemExit) as error:
+        main([str(run), '--upstream-root', str(tmp_path), '--targets', 'targets.json', '--plan', 'plan.json'])
+    assert error.value.code == 1
+    message = capsys.readouterr().err
+    assert message.startswith('checkpoint unreadable:') and len(message.splitlines()) == 1
+    assert not (run / 'judge.json').exists()
+
+
 @pytest.mark.parametrize('mode', ['patch', 'no_patch', 'redacted', 'missing'])
 def test_fake_judge_and_report(tmp_path, monkeypatch, capsys, mode):
     upstream = tmp_path / 'upstream/example'

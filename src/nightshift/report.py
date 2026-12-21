@@ -2,9 +2,11 @@
 
 import argparse
 import json
+import math
 import os
 import re
 import sqlite3
+import sys
 from collections import Counter
 from contextlib import closing
 from datetime import datetime
@@ -13,7 +15,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from nightshift import sonar
-from nightshift.judge import _checkpoint, _child
+from nightshift.judge import _UnreadableCheckpoint, _checkpoint, _child
 from nightshift.stats import cp_interval
 from nightshift.verdict import Decision
 
@@ -38,7 +40,7 @@ _ACTIONS = {
 
 _MASK = '[redacted]'
 _TOKEN = re.compile(
-    r'(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA|eyJ|sq[pau]_'
+    r'(?<![A-Za-z0-9_-])(?:gh[pousr]_|github_pat_|sk-|xox[baprs]-|AKIA|eyJ|sq[pau]_'
     r'|glpat-|AIza|hf_|ya29\.|xapp-|npm_|pypi-)[\w.+/=-]+'
 )
 _OPAQUE = re.compile(r'[A-Za-z0-9+/=_-]{32,}')
@@ -162,6 +164,17 @@ def _comparison(row: dict | None, executor: str, jobs: set[str]) -> str:
 {diffs}</section>"""
 
 
+def _trial_total(case: dict) -> int:
+    return sum((case.get(stage) or {}).get('total', 0) for stage in ('baseline', 'candidate'))
+
+
+def _cost(case: dict, metric: dict, calls: int | str) -> str:
+    tokens = ', '.join(f'{name}: {value:,}' for name, value in sorted(metric['tokens'].items()))
+    time = _duration(metric['seconds']) if metric['timed'] or calls == 0 else 'not recorded'
+    return (f'Cost: {calls} Tirion calls · Tirion time: {time} · Tirion tokens: {escape(tokens or "not recorded")}'
+            f' · Docker trials: {_trial_total(case):,}')
+
+
 def _case(case: dict, index: int, comparison: str, metrics: dict, jobs: set[str]) -> str:
     decision = _decision(case)
     default = ('Zero failures; 95% upper bound below 5%' if decision == 'verified'
@@ -171,7 +184,7 @@ def _case(case: dict, index: int, comparison: str, metrics: dict, jobs: set[str]
         rule += f" · target: {case['trials_needed']} passing trials"
     diff = escape(_public(case.get('diff') or 'No patch recorded', jobs))
     elapsed = _elapsed(metrics.get('start'), metrics.get('verdict'))
-    calls = metrics['calls'] if metrics.get('start') else 'Not recorded'
+    calls = metrics['calls'] if metrics.get('start') or metrics['calls'] else 'Not recorded'
     model = case.get('engineer_model')
     model_line = (f"<p>Engineer model: {escape(model['provider_profile'])}/{escape(model['base_model'])}</p>"
                   if model else '')
@@ -184,6 +197,7 @@ def _case(case: dict, index: int, comparison: str, metrics: dict, jobs: set[str]
 Candidate: {_candidate(case.get('candidate'))}<br>
 Validator: {_validator(case.get('validation'), jobs)}</p>
 <p>Time to first verdict: {elapsed} · Tirion calls: {calls}</p>
+<p>{_cost(case, metrics, calls)}</p>
 <pre>{diff}</pre>
 <p>{_pr(case)}</p>{comparison}</article>"""
 
@@ -191,12 +205,18 @@ Validator: {_validator(case.get('validation'), jobs)}</p>
 def _elapsed(start: str | None, end: str | None) -> str:
     if start is None or end is None:
         return 'Not recorded'
-    seconds = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
-    if seconds < 0:
-        return 'Not recorded'
-    hours, remainder = divmod(int(seconds), 3600)
-    minutes, whole = divmod(remainder, 60)
-    return f'{hours}h {minutes:02d}m {whole:02d}s' if hours else f'{minutes}m {seconds % 60:04.1f}s'
+    seconds = _seconds_between(start, end)
+    return _duration(seconds) if seconds >= 0 else 'Not recorded'
+
+
+def _seconds_between(start: str, end: str) -> float:
+    return (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+
+
+def _duration(seconds: float) -> str:
+    hours, remainder = divmod(round(seconds * 10), 36000)
+    minutes, tenths = divmod(remainder, 600)
+    return f'{hours}h {minutes:02d}m {tenths // 10:02d}s' if hours else f'{minutes}m {tenths / 10:04.1f}s'
 
 
 _RUN_EVENTS = {'crash.detected', 'run.resumed', 'ENVELOPE_BLOCK', 'run.finished'}
@@ -239,8 +259,6 @@ def _key_event(row: dict, metric: dict) -> bool:
     event = row['event']
     if event == 'case.started':
         metric.setdefault('start', row['ts'])
-    elif event == 'tirion.started':
-        metric['calls'] = metric.get('calls', 0) + 1
     elif event == 'baseline.complete' and not metric.get('baseline'):
         metric['baseline'] = True
         return True
@@ -250,12 +268,37 @@ def _key_event(row: dict, metric: dict) -> bool:
     return event in _RUN_EVENTS | {'pr.opened', 'sonar.gate'}
 
 
+def _record_cost(row: dict, metric: dict, starts: dict) -> None:
+    event = row['event']
+    job = row.get('job')
+    if event == 'tirion.started':
+        metric['calls'] += 1
+        starts[job] = row['ts']
+    elif event == 'tirion.exit' and job in starts:
+        seconds = _seconds_between(starts.pop(job), row['ts'])
+        if seconds >= 0:
+            metric['seconds'] += seconds
+            metric['timed'] += 1
+    elif event == 'engineer.usage':
+        usage = row.get('data', {}).get('tokens')
+        if isinstance(usage, dict):
+            for name, value in usage.items():
+                if type(value) is int or (type(value) is float and math.isfinite(value)):
+                    metric['tokens'][name] += value
+
+
 def _timeline(cases: list[dict], events: list[dict], jobs: set[str], zone: ZoneInfo) -> tuple[str, list[dict]]:
-    metrics = [{'calls': 0} for _ in cases]
+    metrics = [{'calls': 0, 'seconds': 0.0, 'timed': 0, 'tokens': Counter()} for _ in cases]
+    pending = [{} for _ in cases]
     items = []
     opened = set()
     for row, index in _event_cases(cases, events):
         metric = metrics[index] if index is not None else {}
+        if row['event'] == 'run.resumed':
+            for starts in pending:
+                starts.clear()
+        if index is not None:
+            _record_cost(row, metric, pending[index])
         if not _key_event(row, metric):
             continue
         event, data = row['event'], row.get('data', {})
@@ -279,7 +322,19 @@ def _timeline(cases: list[dict], events: list[dict], jobs: set[str], zone: ZoneI
     return ('<ol>' + ''.join(items) + '</ol>' if items else '<p>No key events recorded.</p>'), metrics
 
 
-def _banner(summary: dict, comparisons: dict, window: str, mode: str) -> str:
+def _per_fix(summary: dict, metrics: list[dict], verified: int) -> str:
+    if not verified:
+        return 'no verified fixes'
+    event_calls = sum(metric['calls'] for metric in metrics)
+    calls = summary.get('calls', event_calls)
+    timed = sum(metric['timed'] for metric in metrics)
+    seconds = sum(metric['seconds'] for metric in metrics)
+    trials = sum(map(_trial_total, summary['cases']))
+    time = _duration(seconds / verified) if timed or calls == 0 else 'not recorded'
+    return f'Per verified fix: {calls / verified:,.2f} Tirion calls · {time} Tirion time · {trials / verified:,.2f} trials'
+
+
+def _banner(summary: dict, comparisons: dict, window: str, mode: str, metrics: list[dict]) -> str:
     cases = summary['cases']
     counts = Counter(map(_decision, cases))
     verdicts = dict.fromkeys([*(d.name for d in Decision), *(key.upper() for key in counts)])
@@ -297,7 +352,7 @@ def _banner(summary: dict, comparisons: dict, window: str, mode: str) -> str:
 <p>{escape(window)} · {mode} · Duration: {duration}</p>
 <p>Cases: {len(cases)} · Candidate trials: {trials:,} · Failures: {failures:,} · Errors: {errors:,}
  · Tirion calls: {summary.get('calls', 'Not recorded')}</p>
-<p>{totals}</p><p>Draft PRs: {len(drafts)}{f'<br>{links}' if links else ''}</p>
+<p>{totals}</p><p>{_per_fix(summary, metrics, counts['verified'])}</p><p>Draft PRs: {len(drafts)}{f'<br>{links}' if links else ''}</p>
 {f'<p>Maintainer file overlap: {overlap_line}</p>' if overlap else ''}</section>"""
 
 
@@ -323,7 +378,7 @@ def render(summary: dict, events: list[dict], judge: dict | None = None) -> str:
     articles = ''.join(_case(case, i, _comparison(comparisons.get(case['test']), executor, jobs), metrics[i], jobs)
                        for i, case in enumerate(cases))
     return f"""{_HEADER}
-{_banner(summary, comparisons, window, mode)}
+{_banner(summary, comparisons, window, mode, metrics)}
 <h2>What needs Sam</h2><ul>{actions}</ul>
 {articles}
 <section><h2>Timeline</h2>{timeline}</section>
@@ -367,7 +422,10 @@ def _restore(directory: Path, summary: dict, judge: dict | None) -> None:
     root = checkpoint_run.parent.parent
     try:
         saved = _checkpoint(checkpoint_run)
-    except (FileNotFoundError, ValueError):
+    except FileNotFoundError:
+        return
+    except _UnreadableCheckpoint:
+        print('note: checkpoint unreadable, test names stay redacted', file=sys.stderr)
         return
     cases, plans, progress = summary['cases'], saved['plan']['cases'], saved['cases']
     if not len(cases) == len(plans) == len(progress):

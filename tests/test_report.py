@@ -41,6 +41,37 @@ def test_mixed_report(monkeypatch):
     assert f'{low:.2%}–{high:.2%}' in html
 
 
+@pytest.mark.parametrize('verified', [0, 2])
+def test_report_costs_and_per_fix_average(verified):
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    cases = summary['cases'] = [
+        {'test': 'first', 'job': 'first', 'baseline': {'failed': 0, 'total': 3},
+         'candidate': {'total': 5, 'passed': 5, 'failed': 0, 'errored': 0}},
+        {'test': 'second', 'job': 'second', 'baseline': {'failed': 0, 'total': 4}},
+        {'test': 'third', 'job': 'third', 'baseline': {'failed': 0, 'total': 3}},
+    ]
+    for index, case in enumerate(cases):
+        case['decision'] = 'verified' if index < verified else 'rejected'
+    events = [{'ts': f'2026-12-19T00:00:{secs:02d}Z', 'job': job, 'event': event, 'data': data}
+              for secs, job, event, data in [
+                  (0, 'first', 'case.started', {}), (1, 'first', 'tirion.started', {}),
+                  (2, 'second', 'case.started', {}), (3, 'second', 'tirion.started', {}),
+                  (5, 'first', 'tirion.exit', {}), (7, 'second', 'tirion.exit', {}),
+                  (8, 'first', 'tirion.started', {}), (10, 'first', 'tirion.exit', {}),
+                  (11, 'first', 'engineer.usage', {'tokens': {'total_tokens': 12, 'detail': 'private'}}),
+                  (12, 'first', 'engineer.usage', {'tokens': {'total_tokens': 3, 'cached': False}}),
+                  (13, 'third', 'case.started', {}),
+              ]]
+    html = render(summary, events)
+    assert 'Cost: 2 Tirion calls · Tirion time: 0m 06.0s · Tirion tokens: total_tokens: 15 · Docker trials: 8' in html
+    assert 'Cost: 1 Tirion calls · Tirion time: 0m 04.0s · Tirion tokens: not recorded · Docker trials: 4' in html
+    assert 'private' not in html and 'cached' not in html
+    if verified:
+        assert 'Per verified fix: 1.50 Tirion calls · 0m 05.0s Tirion time · 7.50 trials' in html
+    else:
+        assert 'no verified fixes' in html and 'Per verified fix:' not in html
+
+
 def test_report_zone_and_midnight_rollover(monkeypatch):
     summary = json.loads((DEMO / 'summary.json').read_text())
     summary.update(start='2026-12-19T18:29:00Z', end='2026-12-19T18:31:00Z')
@@ -136,6 +167,15 @@ def test_report_redacts_prefixed_credentials_in_diff(prefix):
     html = render(summary, [])
     assert fake not in html
     assert f'<pre>+def {name}():\n+    print(&quot;[redacted]&quot;)</pre>' in html
+
+
+def test_report_keeps_prefixes_inside_words():
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    words = 'task-list risk-free desk-top-sk- my_hf_value unpypi-thing graph_x'
+    summary['cases'][0]['diff'] = f'{words}\n(sk-example) ghp_example'
+    html = render(summary, [])
+    assert words in html
+    assert '([redacted]) [redacted]' in html
 
 
 def test_real_report_restores_public_evidence(tmp_path):
