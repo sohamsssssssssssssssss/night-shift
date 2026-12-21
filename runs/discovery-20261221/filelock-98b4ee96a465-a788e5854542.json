@@ -1,0 +1,22 @@
+{
+  "id": "filelock-98b4ee96a465-a788e5854542",
+  "test_id": "tests/test_read_write.py::test_write_non_starvation",
+  "image": "ns-disc-filelock-98b4ee96a4",
+  "parent_sha": "ef15f6bc106f197711850f18a281fd87bd7bedff",
+  "fix_sha": "98b4ee96a46514beea08a2c90eca4ee5e1a4c5b2",
+  "parent": {
+    "passed": 40,
+    "failed": 0,
+    "not_counted": 0,
+    "trials": 40,
+    "fail_rate": 0.0
+  },
+  "fix": {
+    "passed": 40,
+    "failed": 0,
+    "not_counted": 0,
+    "trials": 40,
+    "fail_rate": 0.0
+  },
+  "verdict": "NOT QUALIFIED"
+}

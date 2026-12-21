@@ -1,0 +1,22 @@
+{
+  "id": "uvicorn-098b206ff7b0-86850803cf79",
+  "test_id": "tests/supervisors/test_multiprocess.py::test_multiprocess_sighup",
+  "image": "ns-disc-uvicorn-098b206ff7",
+  "parent_sha": "968f15e5d09df5f6b8959975f18687b9d755862d",
+  "fix_sha": "098b206ff7b01098561956ff4e7746d05e02acc6",
+  "parent": {
+    "passed": 40,
+    "failed": 0,
+    "not_counted": 0,
+    "trials": 40,
+    "fail_rate": 0.0
+  },
+  "fix": {
+    "passed": 40,
+    "failed": 0,
+    "not_counted": 0,
+    "trials": 40,
+    "fail_rate": 0.0
+  },
+  "verdict": "NOT QUALIFIED"
+}

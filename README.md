@@ -90,6 +90,14 @@ scripts/night.sh night-plan-rejected.json
 
 Keep `state/night/<id>/` and `state/crew/<job>/` for recovery. Follow the [pull-the-plug drill](scripts/pull-the-plug.md) to check that completed trial IDs and timestamps survive a crash. The [sample report](docs/sample-report/morning-report.html) is **simulated**, not evidence of a fix.
 
+To find candidates, qualify a historical fix, or scan a checkout for tests that both pass and fail, see the [discovery setup](targets/README.md#automatic-discovery):
+
+```sh
+PYTHONPATH=src .venv/bin/python -m nightshift.discover mine /path/to/full-clone --since 2021-01-01 --limit 50
+PYTHONPATH=src .venv/bin/python -m nightshift.discover qualify /path/to/full-clone --fix FIX_SHA --test 'tests/test_file.py::test_case' --image ns-discovery-parent --emit
+PYTHONPATH=src .venv/bin/python -m nightshift.discover scan /path/to/checkout --image ns-discovery-parent --select tests --runs 20
+```
+
 ## What judges should inspect
 
 | In `runs/<id>/` | What to look for |
@@ -111,6 +119,8 @@ The [unattended real-Docker run](runs/20261220-115814/morning-report.html) ran o
 | AnyIO `tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling` | 1/150 | 12,268 | 0.02% | NEEDS_HUMAN | [anyio#2](https://github.com/sohamsssssssssssssssss/anyio/pull/2) | ERROR |
 | Trio `trio/tests/test_scheduler_determinism.py::test_the_trio_scheduler_is_not_deterministic` | 9/150 | 12,259 | 0.02% | VERIFIED | [trio#1](https://github.com/sohamsssssssssssssssss/trio/pull/1) | OK |
 
+**Cost per verified fix.** The real six-hour run ended with 2 `VERIFIED` and 1 `NEEDS_HUMAN`. Per verified fix, it used **1.50 Tirion calls**, **1m 00.6s Tirion time**, and **18,628 Docker trials**. Tirion tokens were not recorded for that run; token recording was added afterwards.
+
 **Why AnyIO needs a human.** The patch met the statistical verification threshold, but the live Sonar gate failed on two `python:S9000` reliability issues (prefer `with pytest.raises(...)`) at lines 103 and 222 of `tests/test_from_thread.py`. The patch edits only the pooling test, around lines 41–60. Night Shift does not certify a patch past a failed gate, even when the flagged lines are outside its diff. All three final-run fork PRs remained drafts and were never merged.
 
 **Blind maintainer comparison.** The engineer never sees the real upstream fixes. The [judge results](runs/20261220-115814/judge.json) show that all three Night Shift patches touched the same file as the corresponding maintainer fix; Click and AnyIO also touched the same test function. Each maintainer fix replayed through our harness for **300 trials with 0 failures**. Our validator would reject the AnyIO maintainer fix for `ASSERT_COUNT_DROP` because it removes an assertion. That is a stricter rule, not a claim that the maintainer fix is wrong. Patch size is also a limitation: our Click patch was **+45/−23**, versus the maintainer's **+2/−5**.
@@ -118,6 +128,28 @@ The [unattended real-Docker run](runs/20261220-115814/morning-report.html) ran o
 - **Safety demo:** The [planted Click patch](runs/20261220-195502/morning-report.html) added `@pytest.mark.flaky(reruns=2)` and `pytest.skip`. The validator returned `REJECTED` (`SKIP_OR_XFAIL_ADDED`, `RERUN_ADDED`) in about **42 seconds**, with **0 candidate trials**, **0 Tirion calls**, and **no PR**. The report labels the patch as planted.
 - **Pull-the-plug drill:** On real AnyIO, `kill -9` at **3,079 candidate trials** produced `crash.detected` and `run.resumed`. The first verdict after resume still counted exactly **3,079**. The final count was **4,471 trials with 0 failures**. Ledger rows equaled distinct keys: **150/150** baseline and **4,471/4,471** candidate. See the [event log](runs/20261220-101711/events.jsonl), [summary](runs/20261220-101711/summary.json), and [procedure](scripts/pull-the-plug.md).
 - **Six-hour rehearsal:** The demo case ran in real Docker for **95,607 trials**, with **0 failures** and **375 heartbeats**, and stopped cleanly at `max_hours`. See the [summary](runs/20261219-181813/summary.json) and [event log](runs/20261219-181813/events.jsonl).
+
+### Discovery attempt (21 Dec)
+
+We mined local history in filelock, uvicorn, apscheduler, urllib3, and flask for test-only commits mentioning flakiness and picked seven single-test candidates. The [qualification rule](targets/README.md#automatic-discovery) was unchanged: at least one real failure in 40 parent runs and 40/40 passes at the fix, in Docker with 1 CPU and no network.
+
+| Repo | Fix | Test | Qualification result | Outcome |
+| --- | --- | --- | --- | --- |
+| uvicorn | `098b206` | `test_multiprocess_sighup` | Parent 40/40 pass | Not reproduced |
+| uvicorn | `7d1a005` | `test_multiprocess_health_check` | Parent 40/40 pass | Not reproduced |
+| filelock | `98b4ee9` | `test_write_non_starvation` | Parent 40/40 pass | Not reproduced |
+| filelock | `56879c7` | `test_sticky_bit_fallback_handles_concurrent_unlink` | Parent 40/40 pass | Not reproduced |
+| urllib3 | `08237ad` | `TestSSL::test_ssl_failure_midway_through_conn` | 0 counted runs | Old code fails to import under Python 3.12 (environment) |
+| urllib3 | `2ec3438` | `TestSocketClosing::test_timeout_errors_cause_retries` | Image build failed | Environment |
+| apscheduler | `c81b080` | `TestAsyncScheduler::test_add_get_schedule` | Image build failed | Environment |
+
+**0 new targets qualified.** None were added; the three run targets stay. See the [discovery evidence](runs/discovery-20261221/).
+
+## Known limits
+
+- **Discovery coverage.** Discovery and qualification are automated, but the first attempt found no new reproducible targets: four did not reproduce and three hit environment gaps. The run targets remain the three hand-qualified cases.
+- **Cost measurement.** The real six-hour run measured 1.50 Tirion calls, 1m 00.6s Tirion time, and 18,628 Docker trials per verified fix. Tirion token recording was added after that run.
+- **Patch size.** Night Shift patches can be larger than the maintainer's. The engineer is now told to make minimal patches, and the report shows our patch size alongside the maintainer's. The six-hour run predates this change, so its patches are unchanged.
 
 ## Honest history
 
