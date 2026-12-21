@@ -14,7 +14,8 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-from nightshift.case import _digest, _load_stage, _patch
+from nightshift.case import StageRecord, _digest, _load_stage, _patch
+from nightshift.stats import zero_failure_upper
 from nightshift.validator import Verdict, validate
 
 OWNER = "sohamsssssssssssssssss"
@@ -119,7 +120,7 @@ class _Fork:
                           tree=tree["sha"], parents=[base["sha"]])
         self.api("/git/refs", ref=f"refs/heads/{branch}", sha=commit["sha"])
 
-    def publish(self, repo: Path, files: dict[str, str], job: str) -> str:
+    def publish(self, repo: Path, files: dict[str, str], job: str, title: str, body: str) -> str:
         base = self.check_base(repo)
         key = json.dumps([job, self.base, files], sort_keys=True).encode()
         branch = "nightshift-" + hashlib.sha256(key).hexdigest()[:24]
@@ -131,11 +132,31 @@ class _Fork:
             return existing["html_url"]
         self.create_branch(branch, base, files)
         pull = self.api("/pulls", head=branch, base=self.base, draft=True,
-                        title="Night Shift: stabilize tests", body="For human review only.")
+                        title=title, body=body)
         return pull["html_url"]
 
 
-def _evidence(job: str, publishing: bool) -> tuple[Path, dict[str, str]]:
+def _publication_text(db: sqlite3.Connection, stage: StageRecord) -> tuple[str, str]:
+    test = stage.config.test
+    function = test.split('[', 1)[0].rsplit('::', 1)[-1]
+    baseline = json.loads(stage.baseline)
+    counts = dict(db.execute('''SELECT outcome, count(*) FROM attempts
+                               WHERE job_id = ? AND kind = 'candidate' GROUP BY outcome''', (stage.job,)))
+    passed, failed = counts.get('passed', 0), counts.get('failed', 0)
+    upper = f'{zero_failure_upper(passed, 0.95):.4%}' if passed and not failed else 'unavailable'
+    body = '\n'.join((
+        f'Test: `{test}`',
+        f'Baseline failures: {baseline["failed"]}/{baseline["total"]}',
+        f'Candidate trials at publication: {sum(counts.values())}; failures: {failed}',
+        f'95% upper bound: {upper}',
+        'Validator passed.',
+        '',
+        'Draft for human review. Trials continue after this PR opens; see the morning report.',
+    ))
+    return f'Night Shift: stabilize {function}', body
+
+
+def _evidence(job: str, publishing: bool) -> tuple[Path, dict[str, str], tuple[str, str]]:
     # No caller-selected repository or patch paths on the JSON channel. Use
     # the directory provisioned by crew and the baseline pinned in the ledger.
     directory = Path(os.environ['NIGHTSHIFT_JOB_DIR']).resolve(strict=True)
@@ -150,7 +171,7 @@ def _evidence(job: str, publishing: bool) -> tuple[Path, dict[str, str]]:
             status = db.execute('SELECT status FROM jobs WHERE id = ?', (stage.job,)).fetchone()[0]
             if stage.config.fake or status != 'verified' or stage.patch_key != _digest([files, 'cumulative']):
                 raise ValueError('publication requires the verified real patch')
-        return repo, files
+        return repo, files, _publication_text(db, stage) if publishing else ('', '')
 
 
 def check(request: dict) -> dict:
@@ -163,10 +184,10 @@ def check(request: dict) -> dict:
             return {"ok": True}
         if action not in ("patch", "publish"):
             raise ValueError("unknown envelope action")
-        repo, files = _evidence(request['job'], action == 'publish')
+        repo, files, text = _evidence(request['job'], action == 'publish')
         if action == "publish":
             fork = _Fork(request["draft_pr"], deadline)
-            return {"ok": True, "pr": fork.publish(repo, files, request["job"])}
+            return {"ok": True, "pr": fork.publish(repo, files, request["job"], *text)}
         _remaining(deadline)
         return {"ok": True}
     except PatchRejected as error:

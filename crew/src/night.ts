@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { activities, report, summarizeCase, type Driver, type Progress, type State } from './night-case.ts';
 import { checkPlan } from './night-plan.ts';
 import { openWorker } from './night-worker.ts';
-import { allocate, encode } from './run-log.ts';
+import { allocate, encode, heartbeatGap } from './run-log.ts';
 import { outputRoot, root } from './workflow.ts';
 
 const args = parseArgs({ options: {
@@ -153,8 +153,15 @@ async function run(dir: string, file: string) {
   }
   emit(args.resume ? 'run.resumed' : 'run.started', { pid: process.pid, simulated: state.simulated });
   console.log(`Night ${basename(dir)} · node PID ${process.pid} · ${dir}`);
-  const heartbeat = () => emit('heartbeat', { uptime: (Date.now() - Date.parse(state.start)) / 1000,
-    current_case: driver.job, step: driver.step, calls: state.calls });
+  let previousHeartbeat: number | undefined;
+  const heartbeat = () => {
+    const now = Date.now();
+    const seconds = heartbeatGap(previousHeartbeat, now);
+    if (seconds !== undefined) emit('clock.gap', { seconds });
+    previousHeartbeat = now;
+    emit('heartbeat', { uptime: (now - Date.parse(state.start)) / 1000,
+      current_case: driver.job, step: driver.step, calls: state.calls });
+  };
   const timer = setInterval(heartbeat, 60000);
   heartbeat();
   try {

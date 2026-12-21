@@ -171,7 +171,26 @@ class DockerExecutor:
 def _outcome(result: ExecResult) -> str:
     if result.timed_out:
         return "errored"
-    return {0: "passed", 1: "failed"}.get(result.returncode, "errored")
+    if result.returncode == 1:
+        return "failed"
+    if result.returncode != 0:
+        return "errored"
+    stdout = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", result.stdout_tail)
+    for line in reversed(stdout.splitlines()):
+        summary = re.fullmatch(
+            r"(?:[0-9]+ (?:passed|failed|errors?|skipped|xfailed|xpassed|deselected|reruns?|warnings?), )*"
+            r"(?:[0-9]+ (?:passed|failed|errors?|skipped|xfailed|xpassed|deselected|reruns?|warnings?)|no tests ran)"
+            r" in [0-9]+(?:\.[0-9]+)?s(?: \([^\n]*\))?",
+            line.strip("= \t"),
+        )
+        if summary:
+            counts = re.findall(r"([0-9]+) ([a-z]+)", summary[0].split(" in ", 1)[0])
+            if any(int(n) and kind not in {"passed", "warning", "warnings"} for n, kind in counts):
+                break
+            if any(int(n) and kind == "passed" for n, kind in counts):
+                return "passed"
+            break
+    return "errored"
 
 
 def run_trials(

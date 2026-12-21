@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test, { after } from 'node:test';
 import type { Driver, State } from '../src/night-case.ts';
 import { pollGate, sonarOverride, type SonarFetcher } from '../src/sonar-loop.ts';
@@ -12,6 +13,7 @@ process.env.NIGHTSHIFT_OUTPUT_ROOT = root;
 process.env.NIGHTSHIFT_FAKE_EXECUTOR = '1';
 process.env.NIGHTSHIFT_FAKE_TIRION = resolve('test/fake-tirion.mjs');
 const { activities, report, snapshot, summarizeCase } = await import('../src/night-case.ts');
+const { heartbeatGap } = await import('../src/run-log.ts');
 const pr = (number: number) => `https://github.com/sam/click/pull/${number}`;
 
 function fixture(id: string, calls: number, fails: boolean) {
@@ -70,6 +72,53 @@ for (const [id, calls, failed] of [['good', 2, false], ['revise', 2, true], ['bu
       { decision: 'needs_human', reasons: ['Sonar gate failed on draft PR #1'] } : {});
   });
 }
+
+test('heartbeat only reports gaps strictly longer than two minutes', () => {
+  assert.equal(heartbeatGap(undefined, 150_000), undefined);
+  assert.equal(heartbeatGap(0, 120_000), undefined);
+  assert.equal(heartbeatGap(0, 120_001), 120.001);
+});
+
+for (const [cap, expected] of [[500, 448], [100, 100]]) {
+  test(`round zero uses the baseline requirement with a cap of ${cap}`, async () => {
+    const f = fixture(`rare-${cap}`, 1, false);
+    f.state.plan.cases[0].max_candidate_trials = cap;
+    const [baseline, engineer] = f.steps(f.state);
+    await baseline.run();
+    await engineer.run();
+    // Simulate a legacy checkpoint and a completed low-rate baseline in its ledger.
+    delete f.row.baseline_trials_needed;
+    const db = new DatabaseSync(join(root, 'state/crew', f.row.job, 'ledger.sqlite3'));
+    try {
+      db.prepare('UPDATE stages SET baseline = ?').run(JSON.stringify({
+        passed: 149, failed: 1, errored: 0, skipped_existing: 0, total: 150,
+      }));
+    } finally {
+      db.close();
+    }
+    const candidate = f.steps(f.state).find(step => step.name === 'candidate')!;
+    await candidate.run();
+    await candidate.run();
+    assert.equal(f.row.baseline_trials_needed, 448);
+    assert.equal((await snapshot(f.row.job)).total, expected);
+  });
+}
+
+test('an engineer patch refused by the validator is rejected without trials or a draft', async () => {
+  const f = fixture('rejectengineer', 1, false);
+  const steps = f.steps(f.state);
+  await steps[0].run();
+  await steps[1].run();
+  const dir = join(root, 'state/crew', f.row.job, 'engineer');
+  assert.notEqual(JSON.parse(readFileSync(join(dir, 'engineer.json'), 'utf8')).source, 'planted');
+  writeFileSync(join(dir, 'patch/tests/test_hash.py'),
+    'import pytest\ndef test_shift_order():\n    pytest.skip("invalid engineer patch")\n');
+  for (const step of steps.slice(2)) await step.run();
+  assert.equal(f.row.decision, 'rejected');
+  assert.ok(f.row.reasons?.includes('SKIP_OR_XFAIL_ADDED'));
+  assert.equal(f.row.total, 0);
+  assert.deepEqual(f.drafts, []);
+});
 
 test('a rejected revision keeps the original draft, trials and diff in the report', async () => {
   const f = fixture('rejectrevision', 2, true);

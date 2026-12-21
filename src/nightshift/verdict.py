@@ -46,14 +46,24 @@ class Outcome:
     trials_needed: int | None = None
 
 
-def _minimum_passes(policy: Policy) -> int:
+def _effective_rate(baseline: TrialSummary, policy: Policy) -> float:
+    return min(policy.max_rate, baseline.failed / (baseline.passed + baseline.failed))
+
+
+def minimum_passes(baseline: TrialSummary, policy: Policy = Policy()) -> int | None:
+    if not baseline.failed:
+        return None
+    return _minimum_passes(_effective_rate(baseline, policy), policy.confidence)
+
+
+def _minimum_passes(rate: float, confidence: float) -> int:
     """Find the first strictly sufficient total, including at exact ties."""
     low, high = 0, 1
-    while zero_failure_upper(high, policy.confidence) >= policy.max_rate:
+    while zero_failure_upper(high, confidence) >= rate:
         low, high = high, high * 2
     while high - low > 1:
         mid = (low + high) // 2
-        if zero_failure_upper(mid, policy.confidence) < policy.max_rate:
+        if zero_failure_upper(mid, confidence) < rate:
             high = mid
         else:
             low = mid
@@ -68,14 +78,14 @@ def decide(
     if baseline.failed == 0:
         return Outcome(Decision.NEEDS_HUMAN, ("flake not reproduced",))
     if candidate.total == 0:
-        return Outcome(Decision.UNPROVEN, ("no candidate trials",), _minimum_passes(policy))
+        return Outcome(Decision.UNPROVEN, ("no candidate trials",), minimum_passes(baseline, policy))
     if candidate.errored / candidate.total > policy.max_error_rate:
         return Outcome(Decision.UNPROVEN, ("too many errored trials",))
     if candidate.failed > 0:
         return Outcome(Decision.REJECTED, ("still fails after fix",))
-    if candidate.passed and is_proven_fixed(0, candidate.passed, policy.max_rate, policy.confidence):
+    if candidate.passed and is_proven_fixed(0, candidate.passed, _effective_rate(baseline, policy), policy.confidence):
         return Outcome(Decision.VERIFIED)
-    return Outcome(Decision.UNPROVEN, ("insufficient passing trials",), _minimum_passes(policy))
+    return Outcome(Decision.UNPROVEN, ("insufficient passing trials",), minimum_passes(baseline, policy))
 
 
 def escalate(outcome: Outcome, reason: str) -> Outcome:

@@ -20,6 +20,11 @@ export function encode(value: unknown) {
   return JSON.stringify(value, (_, item) => typeof item === 'string' ? scrub(item) : item) + '\n';
 }
 
+export function heartbeatGap(previous: number | undefined, now: number): number | undefined {
+  const seconds = previous === undefined ? 0 : (now - previous) / 1000;
+  return seconds > 120 ? seconds : undefined;
+}
+
 export async function allocate(root: string) {
   mkdirSync(root, { recursive: true });
   for (;;) {

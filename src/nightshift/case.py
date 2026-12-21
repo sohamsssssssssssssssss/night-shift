@@ -16,7 +16,7 @@ from nightshift.ledger import create_job, open_ledger, resolve_ledger_path, set_
 from nightshift.runner import ExecResult, Executor, TrialSpec, TrialSummary, run_trials
 from nightshift.stats import zero_failure_upper
 from nightshift.validator import Reason, Verdict, validate
-from nightshift.verdict import Decision, Outcome, decide
+from nightshift.verdict import Decision, Outcome, decide, minimum_passes
 
 
 @dataclass(frozen=True)
@@ -169,7 +169,7 @@ class FakeExecutor:
         mount = argv[argv.index("-v") + 1]
         if mount.endswith("/baseline:/work:ro"):
             return ExecResult(1, "Simulated baseline failure (no Docker output)", "", False)
-        return ExecResult(0, "", "", False)
+        return ExecResult(0, "1 passed in 0.01s", "", False)
 
 
 def _baseline(db: sqlite3.Connection, args: argparse.Namespace, executor: Executor | None) -> dict:
@@ -257,6 +257,7 @@ def _stage(args: argparse.Namespace, executor: Executor | None) -> dict:
         )""")
         if args.command == "baseline":
             result = _baseline(db, args, executor)
+            result["trials_needed"] = minimum_passes(TrialSummary(**result))
             if args.include_failure_tail:
                 result["failure_tail"] = _last_failure(db, args.job)
             return result

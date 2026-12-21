@@ -71,6 +71,16 @@ def test_only_passes_count() -> None:
     assert decide(OK, BASELINE, CLEAN) == Outcome(Decision.VERIFIED)
 
 
+@pytest.mark.parametrize('failed,needed', [(150, 59), (9, 59), (1, 448)])
+def test_baseline_tied_threshold(failed: int, needed: int) -> None:
+    baseline = TrialSummary(150 - failed, failed, 0, 0, 150)
+    for n in (0, needed - 1):
+        outcome = decide(OK, baseline, TrialSummary(n, 0, 0, 0, n))
+        assert outcome.decision == Decision.UNPROVEN
+        assert outcome.trials_needed == needed
+    assert decide(OK, baseline, TrialSummary(needed, 0, 0, 0, needed)).decision == Decision.VERIFIED
+
+
 def test_strict_custom_bound() -> None:
     policy = Policy(max_rate=zero_failure_upper(59, 0.9), confidence=0.9)
     assert decide(OK, BASELINE, CLEAN, policy).trials_needed == 60

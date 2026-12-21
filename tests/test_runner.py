@@ -35,7 +35,7 @@ class FakeExecutor:
         return result
 
 
-PASS = ExecResult(0, "", "", False)
+PASS = ExecResult(0, "1 passed in 0.01s", "", False)
 FAIL = ExecResult(1, "", "", False)
 TIMEOUT = ExecResult(0, "", "", True)
 
@@ -44,6 +44,14 @@ TIMEOUT = ExecResult(0, "", "", True)
     ("results", "expected"),
     [
         ([PASS, PASS], TrialSummary(2, 0, 0, 0, 2)),
+        ([ExecResult(0, 'bringing up nodes...\n\x1b[32m. [100%]\x1b[0m\n'
+                        '\x1b[32m1 passed, 2 warnings in 60.01s (0:01:00)\x1b[0m', '', False)],
+         TrialSummary(1, 0, 0, 0, 1)),
+        ([ExecResult(0, '=== 1 passed in 0.01s ===\n', '', False)], TrialSummary(1, 0, 0, 0, 1)),
+        *[([ExecResult(0, stdout, '1 passed in 0.01s', False)], TrialSummary(0, 0, 1, 0, 1))
+          for stdout in ['', 'no tests ran in 0.01s', '1 passed in 0.01s\n1 skipped in 0.01s',
+                         *(f'1 passed, 1 {kind} in 0.01s' for kind in
+                           ('skipped', 'xfailed', 'xpassed', 'deselected', 'rerun', 'reruns'))]],
         ([FAIL, PASS, FAIL], TrialSummary(1, 2, 0, 0, 3)),
         ([TIMEOUT], TrialSummary(0, 0, 1, 0, 1)),
         ([ExecResult(5, "", "", False)], TrialSummary(0, 0, 1, 0, 1)),

@@ -68,7 +68,49 @@ def _is_test(nodes: _Nodes) -> bool:
     return bool(nodes) and isinstance(nodes[0], _Function)
 
 
+def _reachable(nodes: _Nodes) -> _Nodes:
+    if not _is_test(nodes):
+        return nodes
+    dead: set[ast.AST] = set()
+
+    def discard(statements: list[ast.stmt]) -> None:
+        for statement in statements:
+            dead.update(ast.walk(statement))
+
+    def nested(parent: ast.AST) -> None:
+        for _, field in ast.iter_fields(parent):
+            if isinstance(field, list) and field:
+                if isinstance(field[0], ast.stmt):
+                    block(field)
+                elif isinstance(field[0], (ast.ExceptHandler, ast.match_case)):
+                    for child in field:
+                        nested(child)
+
+    def block(statements: list[ast.stmt]) -> bool:
+        for index, statement in enumerate(statements):
+            exits = isinstance(statement, (ast.Return, ast.Raise, ast.Break, ast.Continue))
+            if isinstance(statement, ast.If):
+                if isinstance(statement.test, ast.Constant):
+                    live, unreachable = (statement.body, statement.orelse) if statement.test.value else (
+                        statement.orelse, statement.body)
+                    discard(unreachable)
+                    exits = block(live)
+                else:
+                    left, right = block(statement.body), block(statement.orelse)
+                    exits = left and right
+            elif not isinstance(statement, (_Function, ast.ClassDef)):
+                nested(statement)
+            if exits:
+                discard(statements[index + 1:])
+                return True
+        return False
+
+    block(nodes[0].body)
+    return [node for node in nodes if node not in dead]
+
+
 def _assert_count(nodes: _Nodes) -> int:
+    nodes = _reachable(nodes)
     statements = sum(isinstance(node, ast.Assert) for node in nodes)
     calls = (node.func for node in nodes if isinstance(node, ast.Call))
     return statements + sum(
@@ -78,26 +120,54 @@ def _assert_count(nodes: _Nodes) -> int:
     )
 
 
-def _markers(nodes: _Nodes) -> Iterator[str]:
+def _aliases(tree: ast.AST) -> dict[str, str]:
+    aliases = {"SkipTest": "unittest.SkipTest"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                if item.name in {"pytest", "unittest"}:
+                    aliases[item.asname or item.name] = item.name
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module in {"pytest", "unittest"}:
+            for item in node.names:
+                aliases[item.asname or item.name] = f"{node.module}.{item.name}"
+    return aliases
+
+
+def _resolved(node: ast.AST | None, aliases: dict[str, str]) -> str:
+    head, dot, tail = _name(node).partition(".")
+    return aliases.get(head, head) + dot + tail
+
+
+def _markers(nodes: _Nodes, aliases: dict[str, str]) -> Iterator[str]:
     for node in nodes:
-        if isinstance(node, ast.Attribute) and _name(node.value) == "pytest.mark":
-            yield _name(node)
+        if isinstance(node, ast.Attribute) and _resolved(node.value, aliases) == "pytest.mark":
+            yield _resolved(node, aliases)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "add_marker":
+            marker = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "marker"), None)
+            if isinstance(marker, ast.Constant) and isinstance(marker.value, str):
+                yield f"pytest.mark.{marker.value}"
         if isinstance(node, (_Function, ast.ClassDef)):
             for item in node.decorator_list:
-                name = _name(item.func if isinstance(item, ast.Call) else item)
+                name = _resolved(item.func if isinstance(item, ast.Call) else item, aliases)
                 if not name.startswith("pytest.mark."):
                     yield name
 
 
-def _skips(nodes: _Nodes) -> Iterator[str]:
+def _skips(nodes: _Nodes, aliases: dict[str, str]) -> Iterator[str]:
     markers = {
         "pytest.mark.skip", "pytest.mark.skipif", "pytest.mark.xfail",
         "unittest.skip", "unittest.skipIf", "unittest.skipUnless",
     }
-    yield from (name for name in _markers(nodes) if name in markers)
+    yield from (name for name in _markers(nodes, aliases) if name in markers)
     for node in nodes:
-        if isinstance(node, ast.Call) and _name(node.func) in {"pytest.skip", "pytest.xfail"}:
-            yield _name(node.func)
+        if isinstance(node, ast.Call):
+            name = _resolved(node.func, aliases)
+            if name in {"pytest.skip", "pytest.xfail", "pytest.importorskip", "unittest.skip"}:
+                yield name
+        if isinstance(node, ast.Raise):
+            exc = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+            if _resolved(exc, aliases) == "unittest.SkipTest":
+                yield "unittest.SkipTest"
 
 
 def _retries(loop: ast.For | ast.AsyncFor | ast.While) -> bool:
@@ -115,9 +185,9 @@ def _retries(loop: ast.For | ast.AsyncFor | ast.While) -> bool:
     return False
 
 
-def _reruns(nodes: _Nodes) -> Iterator[str]:
+def _reruns(nodes: _Nodes, aliases: dict[str, str]) -> Iterator[str]:
     markers = {"flaky", "retry", "rerun", "reruns", "rerunfailures", "rerun_failures"}
-    yield from (name for name in _markers(nodes) if name.split(".")[-1] in markers)
+    yield from (name for name in _markers(nodes, aliases) if name.split(".")[-1] in markers)
     for node in nodes:
         if isinstance(node, (ast.For, ast.AsyncFor, ast.While)) and _retries(node):
             yield "retry loop"
@@ -139,15 +209,23 @@ def _broad_exceptions(nodes: _Nodes) -> Iterator[str]:
                 yield _name(kind)
 
 
+def _always_true(test: ast.expr) -> bool:
+    if isinstance(test, ast.Constant):
+        return bool(test.value)
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or):
+        return any(_always_true(value) for value in test.values)
+    return (isinstance(test, ast.Compare) and len(test.ops) == 1
+            and isinstance(test.ops[0], (ast.Eq, ast.Is, ast.LtE, ast.GtE))
+            and ast.dump(test.left) == ast.dump(test.comparators[0]))
+
+
 def _assert_weakened(old: _Nodes, new: _Nodes) -> bool:
-    def truthy(nodes: _Nodes) -> int:
-        return sum(
-            isinstance(node, ast.Assert) and isinstance(node.test, ast.Constant) and bool(node.test.value)
-            for node in nodes
-        )
+    def truthy(nodes: _Nodes) -> Counter[str]:
+        return Counter(ast.dump(node.test) for node in nodes
+                       if isinstance(node, ast.Assert) and _always_true(node.test))
 
     added = truthy(new) - truthy(old)
-    return added > 0 and added > _assert_count(new) - _assert_count(old)
+    return bool(added) and sum(added.values()) > _assert_count(new) - _assert_count(old)
 
 
 _Value = int | float | str
@@ -240,10 +318,11 @@ def _setting_changes(
             yield code, f"{kind} {key}"
 
 
-def _changes(old: _Nodes, new: _Nodes) -> Iterator[tuple[str, str]]:
-    for item in Counter(_skips(new)) - Counter(_skips(old)):
+def _changes(old: _Nodes, new: _Nodes, previous_aliases: dict[str, str],
+             aliases: dict[str, str]) -> Iterator[tuple[str, str]]:
+    for item in Counter(_skips(new, aliases)) - Counter(_skips(old, previous_aliases)):
         yield "SKIP_OR_XFAIL_ADDED", item
-    for item in Counter(_reruns(new)) - Counter(_reruns(old)):
+    for item in Counter(_reruns(new, aliases)) - Counter(_reruns(old, previous_aliases)):
         yield "RERUN_ADDED", item
     if _is_test(new):
         for item in Counter(_broad_exceptions(new)) - Counter(_broad_exceptions(old)):
@@ -252,7 +331,7 @@ def _changes(old: _Nodes, new: _Nodes) -> Iterator[tuple[str, str]]:
         if count < previous:
             yield "ASSERT_COUNT_DROP", f"{previous} to {count}"
     if _assert_weakened(old, new):
-        yield "ASSERT_WEAKENED", "replaced assertion with a truthy constant"
+        yield "ASSERT_WEAKENED", "added an apparently always-true assertion"
     yield from _check_tolerances(old, new)
 
 
@@ -262,16 +341,34 @@ def _removed_tests(old: dict[str, _Nodes], new: dict[str, _Nodes]) -> Iterator[s
             yield name
 
 
+def _hooks(tree: ast.Module) -> Counter[tuple[str, str]]:
+    hooks: Counter[tuple[str, str]] = Counter()
+    for node in ast.walk(tree):
+        if isinstance(node, _Function) and node.name.startswith("pytest_"):
+            hooks[node.name, ast.dump(node)] += 1
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                for name in ast.walk(target):
+                    if isinstance(name, ast.Name) and name.id in {"collect_ignore", "collect_ignore_glob"}:
+                        hooks[name.id, ast.dump(node)] += 1
+    return hooks
+
+
 def _file_reasons(path: str, before: str, after: str) -> Iterator[Reason]:
     try:
-        old = _scopes(ast.parse(before))
+        old_tree = ast.parse(before)
     except (SyntaxError, ValueError, RecursionError, OverflowError):
-        old = {}
-    new = _scopes(ast.parse(after))
+        old_tree = ast.Module(body=[], type_ignores=[])
+    new_tree = ast.parse(after)
+    if PurePosixPath(path).name == "conftest.py":
+        for name, _ in _hooks(new_tree) - _hooks(old_tree):
+            yield Reason("HOOK_ADDED", path, name)
+    old, new = _scopes(old_tree), _scopes(new_tree)
+    previous_aliases, aliases = _aliases(old_tree), _aliases(new_tree)
     for name in _removed_tests(old, new):
         yield Reason("TEST_REMOVED", path, name)
     for name, nodes in new.items():
-        for code, detail in _changes(old.get(name, []), nodes):
+        for code, detail in _changes(old.get(name, []), nodes, previous_aliases, aliases):
             yield Reason(code, path, f"{name or 'module'}: {detail}")
 
 

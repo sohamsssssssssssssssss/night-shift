@@ -9,7 +9,7 @@ import pytest
 
 from nightshift import envelope
 from nightshift.case import _digest, _patch
-from nightshift.ledger import create_job, open_ledger, set_status
+from nightshift.ledger import create_job, open_ledger, record_attempt, set_status
 
 
 @pytest.fixture(autouse=True)
@@ -31,9 +31,12 @@ def request_data(tmp_path, monkeypatch):
     set_status(db, job, 'verified')
     with db:
         db.execute('CREATE TABLE stages(job, name, config, baseline, patch_key, candidate)')
-        config = json.dumps([str(repo), 'test_x.py', 'image', 2, True, 'digest', False])
-        db.execute('INSERT INTO stages VALUES (?, ?, ?, NULL, ?, NULL)',
-                   (job, 'job-1', config, _digest([_patch(patch), 'cumulative'])))
+        config = json.dumps([str(repo), 'test_x.py::test_x', 'image', 2, True, 'digest', False])
+        baseline = json.dumps(dict(passed=1, failed=1, errored=0, skipped_existing=0, total=2))
+        db.execute('INSERT INTO stages VALUES (?, ?, ?, ?, ?, NULL)',
+                   (job, 'job-1', config, baseline, _digest([_patch(patch), 'cumulative'])))
+    for i in range(59):
+        record_attempt(db, job, 'candidate', 1, 0, 'passed', f'candidate:{i}')
     db.close()
     return dict(action="publish", deadline=time.time() * 1000 + 60000, calls=1, max_calls=1,
                 job="job-1",
@@ -183,6 +186,13 @@ def test_resume_branch_and_draft(request_data, github):
     assert [route for route, _ in writes] == ["/git/trees", "/git/commits", "/git/refs", "/pulls"]
     pr = writes[-1][1]
     assert pr["draft"] is True and pr["base"] == "main"
+    assert pr['title'] == 'Night Shift: stabilize test_x'
+    assert pr['body'].splitlines() == [
+        'Test: `test_x.py::test_x`', 'Baseline failures: 1/2',
+        'Candidate trials at publication: 59; failures: 0', '95% upper bound: 4.9508%',
+        'Validator passed.', '',
+        'Draft for human review. Trials continue after this PR opens; see the morning report.',
+    ]
     responses["/git/matching-refs/"] = [{"ref": "refs/heads/" + pr["head"], "object": {"sha": "commit"}}]
     writes.clear()
     assert envelope.check(request_data) == expected
