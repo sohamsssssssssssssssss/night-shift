@@ -1,16 +1,12 @@
 #!/bin/sh
 set -eu
 
-python=/tmp/nightshift-venv/bin/python
+python=${1:-/tmp/nightshift-venv/bin/python}
 pip_install() {
     "$python" -m pip install --no-cache-dir "$@"
 }
 
 pip_install --upgrade 'pip>=25.1'
-if [ -f pyproject.toml ] || [ -f setup.py ] || [ -f setup.cfg ]; then
-    pip_install .
-fi
-
 metadata() {
     "$python" - "$@" <<'PY'
 import sys
@@ -46,9 +42,16 @@ done <<EOF_GROUPS
 $groups
 EOF_GROUPS
 
-for file in requirements.txt requirements-test.txt requirements-tests.txt tests/requirements.txt; do
+# test*.txt also covers tests*.txt without installing those files twice.
+for file in requirements.txt requirements-test.txt requirements-tests.txt tests/requirements.txt \
+    dev-requirements.txt requirements-dev.txt test-requirements.txt requirements/test*.txt requirements/dev*.txt; do
     if [ -f "$file" ]; then
         pip_install -r "$file"
     fi
 done
+# A requirements file may install '-e .'; replace it with a regular install
+# because the build snapshot is not available at runtime.
+if [ -f pyproject.toml ] || [ -f setup.py ] || [ -f setup.cfg ]; then
+    pip_install .
+fi
 pip_install pytest pytest-xdist pytest-timeout
