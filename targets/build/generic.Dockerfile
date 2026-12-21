@@ -1,12 +1,11 @@
 FROM python:3.12-slim
 WORKDIR /opt/discovery
 COPY --chown=65532:65532 . .
+COPY --from=discovery_tools generic-install.sh /usr/local/bin/generic-install.sh
+RUN chown 65532:65532 /opt/discovery && mkdir -p /tmp/nightshift-build \
+    && chown 65532:65532 /tmp/nightshift-build
 USER 65532:65532
-ENV HOME=/tmp/nightshift-build
-RUN python -m venv /tmp/nightshift-venv \
-    && /tmp/nightshift-venv/bin/python -m pip install --no-cache-dir pytest '.[test,tests,testing]' \
-    && for file in requirements.txt requirements-test.txt requirements-tests.txt tests/requirements.txt; do \
-        if [ -f "$file" ]; then /tmp/nightshift-venv/bin/python -m pip install --no-cache-dir -r "$file" || exit 1; fi; \
-    done
+ENV HOME=/tmp/nightshift-build SETUPTOOLS_SCM_PRETEND_VERSION=0.0.0
+RUN python -m venv /tmp/nightshift-venv && sh /usr/local/bin/generic-install.sh
 ENV PATH=/tmp/nightshift-venv/bin:$PATH PYTHONPATH=/work/src:/work HOME=/scratch
 WORKDIR /work

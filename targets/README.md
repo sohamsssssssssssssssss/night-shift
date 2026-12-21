@@ -12,13 +12,13 @@ From the Night Shift root, use a local full-history clone to mine and a terminal
 
 ```sh
 PYTHONPATH=src .venv/bin/python -m nightshift.discover mine /path/to/full-clone --since 2021-01-01 --limit 50
-PYTHONPATH=src .venv/bin/python -m nightshift.discover qualify /path/to/full-clone --fix FIX_SHA --test 'tests/test_file.py::test_case' --image ns-discovery:parent --emit
-PYTHONPATH=src .venv/bin/python -m nightshift.discover scan /path/to/checkout --image ns-discovery:parent --select tests --runs 20
+PYTHONPATH=src .venv/bin/python -m nightshift.discover qualify /path/to/full-clone --fix FIX_SHA --test 'tests/test_file.py::test_case' --image ns-discovery-parent --emit
+PYTHONPATH=src .venv/bin/python -m nightshift.discover scan /path/to/checkout --image ns-discovery-parent --select tests --runs 20
 ```
 
 Qualification requires at least one real parent failure and 40/40 fix passes. Other trial counts are diagnostic only; skips, timeouts and errors are reported separately and excluded from qualification failure-rate denominators. Scan reports tests with both a pass and a failure, with scan rates per requested run.
 
-Qualification exports Git-free snapshots and `qualify.json` under `~/ns-work/discover/<id>/` (use a fresh output directory to rerun). A missing image is built from the parent with Python 3.12, pytest, common test extras and requirements files; build-time dependency installation uses the network, so build only trusted projects. For projects needing other Python versions, system packages, or unusual requirements, build a suitable image first and reuse its tag for both revisions. Trials are offline.
+Qualification exports Git-free snapshots and `qualify.json` under `~/ns-work/discover/<id>/` (use a fresh output directory to rerun). `--out` and `--out-dir` must resolve within `~/ns-work` or the system temp directory. The report includes the first excluded trial's exit status, timeout flag and stderr tail per revision. A missing image is built from the parent with Python 3.12, declared test extras and dependency groups, requirements files, and pytest with xdist and timeout support; build-time dependency installation uses the network, so build only trusted projects. For projects needing other Python versions, system packages, or unusual requirements, build a suitable image first and reuse its tag for both revisions. Trials are offline.
 
 Discovery finds candidates; a human still picks which qualified targets go into a run plan and creates the fork. The emitted plan points to the parent archive; before a live draft run or judge replay, replace that path with a clean Git checkout at `parent_sha` (the archive has no Git metadata).
 

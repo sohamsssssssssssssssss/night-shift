@@ -12,7 +12,7 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
-from tempfile import TemporaryFile
+from tempfile import TemporaryFile, gettempdir
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 from xml.etree import ElementTree
@@ -24,7 +24,38 @@ _KEYWORDS = 'flaky|flake|intermittent|race|nondetermin|non-determin|sporadic|tim
 _HUNK = re.compile(rb'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', re.M)
 
 
+def _existing_directory(path: Path) -> Path:
+    resolved = path.expanduser().resolve()
+    if not resolved.is_dir():
+        raise ValueError(f'Not an existing directory: {path}')
+    return resolved
+
+
+def _commit_id(value: str) -> str:
+    if not re.fullmatch(r'[0-9a-fA-F]{7,40}', value):
+        raise ValueError('Invalid commit SHA: expected 7–40 hexadecimal characters')
+    return value
+
+
+def _trial_inputs(test: str, image: str) -> None:
+    if test.startswith('-') or not re.fullmatch(r'[\w./-]+(?:::[\w\[\].-]+)*', test):
+        raise ValueError('Invalid test selector')
+    if not re.fullmatch(r'[a-z0-9][a-z0-9_.-]{0,127}', image):
+        raise ValueError('Invalid image tag')
+
+
+def _output_path(path: Path) -> Path:
+    resolved = path.expanduser().resolve()
+    work = Path.home().resolve() / 'ns-work'
+    if resolved.is_relative_to(work):
+        work.mkdir(exist_ok=True)
+    elif not resolved.is_relative_to(Path(gettempdir()).resolve()):
+        raise ValueError(f'Output must be inside {work} or the system temp directory')
+    return resolved
+
+
 def _git(repo: Path, *args: str) -> bytes:
+    repo = _existing_directory(repo)
     return subprocess.run(
         ['git', '-C', str(repo), *args], check=True, capture_output=True,
         env={**os.environ, 'GIT_NO_LAZY_FETCH': '1'},
@@ -166,7 +197,8 @@ def _test_outcome(case: ElementTree.Element, prior: str | None) -> str:
 def _runs(spec: TrialSpec, executor: Executor, randomly: bool = False):
     for _ in range(spec.n):
         trial = replace(spec, hashseed=secrets.randbits(32))
-        yield _xml_outcomes(executor.run(_pytest_argv(trial, randomly), trial.timeout_s))
+        result = executor.run(_pytest_argv(trial, randomly), trial.timeout_s)
+        yield _xml_outcomes(result), result
 
 
 def _qualification_result(outcomes: dict[str, str]) -> str:
@@ -176,26 +208,40 @@ def _qualification_result(outcomes: dict[str, str]) -> str:
 
 
 def _counts(spec: TrialSpec, executor: Executor) -> dict:
-    outcomes = Counter(_qualification_result(result) for result in _runs(spec, executor))
+    outcomes = Counter()
+    first_not_counted = None
+    for tests, result in _runs(spec, executor):
+        outcome = _qualification_result(tests)
+        outcomes[outcome] += 1
+        if outcome == 'not_counted' and first_not_counted is None:
+            first_not_counted = dict(returncode=result.returncode, timed_out=result.timed_out,
+                                     stderr_tail=result.stderr_tail[-600:])
     passed, failed = outcomes['pass'], outcomes['fail']
-    return dict(passed=passed, failed=failed, not_counted=outcomes['not_counted'], trials=spec.n,
-                fail_rate=failed / (passed + failed) if passed + failed else None)
+    counts = dict(passed=passed, failed=failed, not_counted=outcomes['not_counted'], trials=spec.n,
+                  fail_rate=failed / (passed + failed) if passed + failed else None)
+    if first_not_counted is not None:
+        counts['first_not_counted'] = first_not_counted
+    return counts
 
 
 def _image(spec: TrialSpec, executor: Executor) -> None:
     inspected = executor.run(['docker', 'image', 'inspect', spec.image], 30)
     if not inspected.timed_out and inspected.returncode == 0:
         return
-    command = ['docker', 'build', '-f', str(_TEMPLATE), '-t', spec.image, str(spec.repo_dir)]
+    command = ['docker', 'build', '-f', str(_TEMPLATE),
+               '--build-context', f'discovery_tools={_TEMPLATE.parent}',
+               '-t', spec.image, str(spec.repo_dir)]
     built = executor.run(command, 1800)
     if built.timed_out or built.returncode:
         raise ValueError(f'Docker build failed for {spec.image}: {built.stderr_tail}')
 
 
 def _archive(repo: Path, commit: str, destination: Path) -> None:
+    repo = _existing_directory(repo)
+    commit = _commit_id(commit)
     destination.mkdir()
     with TemporaryFile() as stream:
-        subprocess.run(['git', '-C', str(repo), 'archive', commit], check=True, stdout=stream,
+        subprocess.run(['git', '-C', str(repo), 'archive', commit, '--'], check=True, stdout=stream,
                        env={**os.environ, 'GIT_NO_LAZY_FETCH': '1'})
         stream.seek(0)
         with tarfile.open(fileobj=stream) as archive:
@@ -218,14 +264,19 @@ def _origin(repo: Path) -> tuple[str, str]:
 
 def qualify(repo: Path, revision: str, test: str, image: str, trials: int, out_dir: Path,
             executor: Executor) -> tuple[Path, dict]:
+    repo = _existing_directory(repo)
+    revision = _commit_id(revision)
+    _trial_inputs(test, image)
+    out_dir = _output_path(out_dir)
     _full_history(repo)
-    fix = _git(repo, 'rev-parse', '--verify', '--end-of-options', revision + '^{commit}').decode().strip()
-    parent = _git(repo, 'rev-parse', fix + '^').decode().strip()
-    repo_name = re.sub(r'[^a-zA-Z0-9_.-]', '-', repo.resolve().name)
+    fix = _commit_id(_git(repo, 'rev-parse', '--verify', '--end-of-options',
+                          revision + '^{commit}').decode().strip())
+    parent = _git(repo, 'rev-parse', '--verify', '--end-of-options', fix + '^').decode().strip()
+    repo_name = re.sub(r'[^a-zA-Z0-9_.-]', '-', repo.name)
     suffix = sha256(test.encode()).hexdigest()[:12]
     case_id = f'{repo_name}-{fix[:12]}-{suffix}'
     spec = TrialSpec(repo, test, image, trials, 'baseline', 'discover', cpus='1')
-    directory = out_dir.resolve() / case_id
+    directory = out_dir / case_id
     directory.mkdir(parents=True, exist_ok=False)
     _archive(repo, parent, directory / 'parent')
     _archive(repo, fix, directory / 'fix')
@@ -261,9 +312,11 @@ def _has_randomly(spec: TrialSpec, executor: Executor) -> bool:
 
 
 def scan(repo: Path, image: str, select: str, runs: int, executor: Executor) -> list[dict]:
+    repo = _existing_directory(repo)
+    _trial_inputs(select, image)
     spec = TrialSpec(repo, select, image, runs, 'baseline', 'scan', cpus='1')
     counts: dict[str, Counter] = defaultdict(Counter)
-    for outcomes in _runs(spec, executor, _has_randomly(spec, executor)):
+    for outcomes, _ in _runs(spec, executor, _has_randomly(spec, executor)):
         for test_id, outcome in outcomes.items():
             counts[test_id][outcome] += 1
     return [dict(test_id=test_id, passed=row['pass'], failed=row['fail'], runs=runs,
@@ -276,7 +329,7 @@ def _write_json(value: object, path: Path | None = None) -> None:
     if path is None:
         print(text)
     else:
-        path.write_text(text + '\n', encoding='utf-8')
+        _output_path(path).write_text(text + '\n', encoding='utf-8')
 
 
 def _positive(value: str) -> int:
@@ -311,7 +364,8 @@ def _parser() -> argparse.ArgumentParser:
 
 def _run(args: argparse.Namespace, executor: Executor) -> None:
     if args.command == 'mine':
-        _write_json(mine(args.clone, args.since, args.limit), args.out)
+        out = _output_path(args.out) if args.out is not None else None
+        _write_json(mine(args.clone, args.since, args.limit), out)
     elif args.command == 'scan':
         _write_json(scan(args.checkout, args.image, args.select, args.runs, executor))
     else:
