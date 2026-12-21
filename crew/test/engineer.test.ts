@@ -43,6 +43,10 @@ test('historical target prompt includes baseline evidence but not judge ground t
     failure_tail: 'AssertionError: unexpected traversal order',
     ...targetCase,
   });
+  const lines = prompt.split('\n');
+  assert.ok(lines.includes('Make the smallest change that removes the nondeterminism. Change only the lines that cause it.'));
+  assert.ok(lines.includes('Do not refactor, rename, reorder, reformat, add helpers, add comments, or touch unrelated tests.'));
+  assert.ok(lines.includes('Prefer a fix of 10 changed lines or fewer; go larger only if smaller cannot work, and say why in the explanation.'));
   assert.ok(prompt.includes(targetCase.test_id));
   assert.ok(prompt.includes('"failed":10'));
   assert.ok(prompt.includes('AssertionError: unexpected traversal order'));

@@ -12,6 +12,7 @@ from contextlib import closing
 from datetime import datetime
 from html import escape
 from pathlib import Path
+from statistics import median
 from zoneinfo import ZoneInfo
 
 from nightshift import sonar
@@ -135,6 +136,32 @@ def _decision(case: dict) -> str:
     return case.get('decision', 'incomplete').lower()
 
 
+_HUNK = re.compile(r'^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@')
+
+
+def _patch_size(diff: str) -> tuple[int, int]:
+    """Count changed lines inside unified diff hunks, not file headers."""
+    added = removed = old = new = 0
+    for line in diff.split('\n'):
+        if hunk := _HUNK.match(line):
+            old, new = (int(count or '1') for count in hunk.groups())
+        elif line.startswith('+') and new:
+            added += 1
+            new -= 1
+        elif line.startswith('-') and old:
+            removed += 1
+            old -= 1
+        elif line.startswith(' ') and old and new:
+            old -= 1
+            new -= 1
+    return added, removed
+
+
+def _size_label(diff: str) -> str:
+    added, removed = _patch_size(diff)
+    return f'+{added}/-{removed}'
+
+
 def _judge_side(side: dict) -> str:
     upper = side['upper']
     bound = f'{upper:.2%}' if upper is not None else 'not available'
@@ -153,9 +180,13 @@ def _comparison(row: dict | None, executor: str, jobs: set[str]) -> str:
     mode = ' · Simulated maintainer trials' if executor == 'fake' else ''
     status = ' (no patch)' if ours['status'] == 'no patch' else ''
     check = _validator(theirs['validator'], jobs)
+    maintainer_diff = row['diffs'].get('maintainer') or ''
+    maintainer_label = 'Parent → maintainer'
+    if maintainer_diff:
+        maintainer_label += f' · Maintainer fix: {_size_label(maintainer_diff)}'
     diffs = ''.join(
-        f'<details><summary>{label}</summary><pre>{escape(_public(row["diffs"][key], jobs) or "No diff")}</pre></details>'
-        for key, label in (('ours', 'Parent → ours'), ('maintainer', 'Parent → maintainer'))
+        f'<details><summary>{label}</summary><pre>{escape(_public(diff, jobs) or "No diff")}</pre></details>'
+        for label, diff in (('Parent → ours', row['diffs']['ours']), (maintainer_label, maintainer_diff))
     )
     return f"""<section><h3>Maintainer comparison</h3>
 <p>Category: {escape(row['category'])} · File overlap: {escape(row['overlap'])}{mode}</p>
@@ -182,7 +213,9 @@ def _case(case: dict, index: int, comparison: str, metrics: dict, jobs: set[str]
     rule = '; '.join(case.get('reasons', [])) or default
     if case.get('trials_needed'):
         rule += f" · target: {case['trials_needed']} passing trials"
-    diff = escape(_public(case.get('diff') or 'No patch recorded', jobs))
+    patch = case.get('diff') or ''
+    size = _size_label(patch) if patch else 'no patch'
+    diff = escape(_public(patch or 'No patch recorded', jobs))
     elapsed = _elapsed(metrics.get('start'), metrics.get('verdict'))
     calls = metrics['calls'] if metrics.get('start') or metrics['calls'] else 'Not recorded'
     model = case.get('engineer_model')
@@ -198,6 +231,7 @@ Candidate: {_candidate(case.get('candidate'))}<br>
 Validator: {_validator(case.get('validation'), jobs)}</p>
 <p>Time to first verdict: {elapsed} · Tirion calls: {calls}</p>
 <p>{_cost(case, metrics, calls)}</p>
+<p>Patch size: {size}</p>
 <pre>{diff}</pre>
 <p>{_pr(case)}</p>{comparison}</article>"""
 
@@ -347,13 +381,15 @@ def _banner(summary: dict, comparisons: dict, window: str, mode: str, metrics: l
     links = '<br>'.join(_draft(url, snapshot) for url, snapshot in drafts.items())
     overlap = Counter(row['overlap'] for row in comparisons.values())
     overlap_line = ' · '.join(f'{escape(key)}: {count}' for key, count in sorted(overlap.items()))
+    sizes = [sum(_patch_size(case['diff'])) for case in cases if case.get('diff')]
+    median_line = f'<p>Median patch size: {median(sizes):g} changed lines</p>' if sizes else ''
     duration = _elapsed(summary['start'], summary['end'])
     return f"""<section aria-label="Run summary"><h2>Run at a glance</h2>
 <p>{escape(window)} · {mode} · Duration: {duration}</p>
 <p>Cases: {len(cases)} · Candidate trials: {trials:,} · Failures: {failures:,} · Errors: {errors:,}
  · Tirion calls: {summary.get('calls', 'Not recorded')}</p>
 <p>{totals}</p><p>{_per_fix(summary, metrics, counts['verified'])}</p><p>Draft PRs: {len(drafts)}{f'<br>{links}' if links else ''}</p>
-{f'<p>Maintainer file overlap: {overlap_line}</p>' if overlap else ''}</section>"""
+{median_line}{f'<p>Maintainer file overlap: {overlap_line}</p>' if overlap else ''}</section>"""
 
 
 def render(summary: dict, events: list[dict], judge: dict | None = None) -> str:

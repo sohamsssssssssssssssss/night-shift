@@ -211,7 +211,8 @@ def test_fake_judge_and_report(tmp_path, monkeypatch, capsys, mode):
     ledger = run / 'judge/case/ledger.sqlite3'
     html = generate(run).read_text()
     for text in ('Maintainer comparison', 'Rejected', '&lt;category&gt;', '&lt;fixture&gt;',
-                 'Simulated maintainer trials', '<details>', '100 trials', '2 trials'):
+                 'Simulated maintainer trials', '<details>', '100 trials', '2 trials',
+                 'Parent → maintainer · Maintainer fix: +3/-0'):
         assert text in html
     with closing(sqlite3.connect(ledger)) as db:
         assert db.execute('SELECT COUNT(*) FROM attempts').fetchone() == (3,)
