@@ -1,0 +1,32 @@
+{
+  "id": "urllib3-08237ad0729f-58c9c3a0dc22",
+  "test_id": "test/with_dummyserver/test_socketlevel.py::TestSSL::test_ssl_failure_midway_through_conn",
+  "image": "ns-disc-urllib3-08237ad072",
+  "parent_sha": "b85e93d619a323b92c2954da852857e0119d71b8",
+  "fix_sha": "08237ad0729f4ec2e0bd093cf08e518025d2001d",
+  "parent": {
+    "passed": 0,
+    "failed": 0,
+    "not_counted": 40,
+    "trials": 40,
+    "fail_rate": null,
+    "first_not_counted": {
+      "returncode": 4,
+      "timed_out": false,
+      "stderr_tail": "cs = ast.Compare(ast.Str(name.id), [ast.In()], [locs])\n/usr/local/lib/python3.12/ast.py:584: in _new\n    warnings._deprecated(\n/usr/local/lib/python3.12/warnings.py:532: in _deprecated\n    warn(msg, DeprecationWarning, stacklevel=3)\nE   DeprecationWarning: ast.Str is deprecated and will be removed in Python 3.14; use ast.Constant instead\n----------------- generated xml file: /scratch/nightshift.xml ------------------\n=========================== short test summary info ============================\nERROR test/with_dummyserver/test_socketlevel.py - DeprecationWarning: ast.Str...\n1 error in 0.06s\n"
+    }
+  },
+  "fix": {
+    "passed": 0,
+    "failed": 0,
+    "not_counted": 40,
+    "trials": 40,
+    "fail_rate": null,
+    "first_not_counted": {
+      "returncode": 4,
+      "timed_out": false,
+      "stderr_tail": "cs = ast.Compare(ast.Str(name.id), [ast.In()], [locs])\n/usr/local/lib/python3.12/ast.py:584: in _new\n    warnings._deprecated(\n/usr/local/lib/python3.12/warnings.py:532: in _deprecated\n    warn(msg, DeprecationWarning, stacklevel=3)\nE   DeprecationWarning: ast.Str is deprecated and will be removed in Python 3.14; use ast.Constant instead\n----------------- generated xml file: /scratch/nightshift.xml ------------------\n=========================== short test summary info ============================\nERROR test/with_dummyserver/test_socketlevel.py - DeprecationWarning: ast.Str...\n1 error in 0.06s\n"
+    }
+  },
+  "verdict": "NOT QUALIFIED"
+}

@@ -1,0 +1,22 @@
+{
+  "id": "uvicorn-7d1a0055aee5-d44a72cc90aa",
+  "test_id": "tests/supervisors/test_multiprocess.py::test_multiprocess_health_check",
+  "image": "ns-disc-uvicorn-7d1a0055ae",
+  "parent_sha": "5ac6265a01ff6dcadb0e4250152c3deaf8a168a9",
+  "fix_sha": "7d1a0055aee5e281accc646b559ddd147486bf8a",
+  "parent": {
+    "passed": 40,
+    "failed": 0,
+    "not_counted": 0,
+    "trials": 40,
+    "fail_rate": 0.0
+  },
+  "fix": {
+    "passed": 40,
+    "failed": 0,
+    "not_counted": 0,
+    "trials": 40,
+    "fail_rate": 0.0
+  },
+  "verdict": "NOT QUALIFIED"
+}

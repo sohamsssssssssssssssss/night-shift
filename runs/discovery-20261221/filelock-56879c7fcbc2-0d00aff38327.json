@@ -1,0 +1,22 @@
+{
+  "id": "filelock-56879c7fcbc2-0d00aff38327",
+  "test_id": "tests/test_filelock.py::test_sticky_bit_fallback_handles_concurrent_unlink",
+  "image": "ns-disc-filelock-56879c7fcb",
+  "parent_sha": "ecf5be040662529d093b1b70dd8ec564666b5a55",
+  "fix_sha": "56879c7fcbc2ffc412ce575c612a2003df2be2d3",
+  "parent": {
+    "passed": 40,
+    "failed": 0,
+    "not_counted": 0,
+    "trials": 40,
+    "fail_rate": 0.0
+  },
+  "fix": {
+    "passed": 40,
+    "failed": 0,
+    "not_counted": 0,
+    "trials": 40,
+    "fail_rate": 0.0
+  },
+  "verdict": "NOT QUALIFIED"
+}
