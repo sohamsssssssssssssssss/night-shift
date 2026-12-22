@@ -3,74 +3,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Night Shift · Morning report</title>
 <style>
-:root {color-scheme: light dark; font: 100%/1.55 system-ui, sans-serif;
-  --paper:#fff; --ink:#172636; --link:#00645e; --panel:#eff6f5; --line:#b6c9c7}
-@media (prefers-color-scheme:dark) {
-  :root {--paper:#101a25; --ink:#edf3fa; --link:#7de4d3; --panel:#1c2d38; --line:#405664}
-}
-body {background:var(--paper); color:var(--ink); max-width:76rem; margin:auto; padding:2rem 4%; overflow-wrap:anywhere}
-h1,h2,h3 {line-height:1.2}
-h1 {font-size:1rem; letter-spacing:.06em; text-transform:uppercase; color:var(--link)}
-.stats {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.75rem}
-.stats div {background:var(--panel); border-radius:.65rem; padding:1rem}
-dd {margin:.25rem 0 0; font-size:1.18rem; font-weight:700; color:var(--link)}
-.story {list-style:none; padding:0}
-.story li {display:grid; grid-template-columns:4rem 1fr; padding:.25rem 0}
-time {color:var(--link); font-weight:650; font-variant-numeric:tabular-nums}
-li {margin:.35rem 0}
-@media (max-width:48rem) {
-  .stats {grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem}
-  .stats div {padding:.7rem} dd {font-size:1rem}
-}
-.lead {font-size:clamp(1.3rem,3vw,2rem); font-weight:650; line-height:1.3; max-width:44ch}
-article,section {border-top:1px solid var(--line); margin-top:2rem}
-pre {padding:1rem; overflow:auto; background:var(--panel); font-size:.9rem}
-a,summary {color:var(--link); text-underline-offset:.2em}
-summary {cursor:pointer; padding:.6rem 0; font-weight:600}
-strong {display:inline-block; margin-right:1rem}
-table {width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums}
-th,td {padding:.75rem .5rem; text-align:left; vertical-align:top; border-bottom:1px solid var(--line)}
-thead,.check {background:var(--panel)}
-tbody th {width:22%; overflow-wrap:anywhere}
-.badge,td a,td:nth-child(4) span {white-space:nowrap}
-td:nth-child(5) {min-width:7em}
-td:nth-child(3) {word-break:normal; overflow-wrap:normal}
-.check {padding:1rem}
-.badge {display:inline-block; background:#783909; color:white; font-size:.85rem; padding:.18rem .5rem; border-radius:.4rem}
-.verified {background:var(--link); color:var(--paper)}
-@media screen and (max-width:60rem) {
-  table,tbody,tr,td,tbody th {display:block; width:auto}
-  thead {position:absolute; clip-path:inset(50%); width:1px; overflow:hidden}
-  td {display:grid; grid-template-columns:40% 1fr; gap:.5rem; padding:.35rem .5rem; border:0}
-  td:before {content:attr(data-label); font-weight:600}
-  tbody th {background:var(--panel); margin-top:1rem}
-}
-@media print {
-  :root {--paper:white; --ink:black; --link:black; --panel:white; --line:#555; font-size:9pt}
-  body {padding:0} .badge {background:white; color:black; border:1px solid}
-  pre {white-space:pre-wrap; overflow:visible} tr,.check {break-inside:avoid}
-  h2,h3,summary {break-after:avoid}
-}
+:root {color-scheme: light dark; font: 105%/1.6 system-ui, sans-serif}
+body {max-width: 56rem; margin: auto; padding: 2rem 5%; overflow-wrap: anywhere}
+article, section {border-top: 1px solid #8888; margin-top: 2rem}
+pre {padding: 1rem; overflow: auto; background: #8882; font-size: .9rem}
+a {color: #1460a4} @media (prefers-color-scheme: dark) {a {color: #8ed5ff}}
+strong {display: inline-block; margin-right: 1rem}
 </style></head><body><h1>Night Shift · Morning report</h1>
-<p class="lead">2 of 3 flaky tests fixed and verified overnight. 2 draft PRs are waiting for your review.</p><dl class="stats"><div><dt>Tests verified</dt><dd>2 of 3</dd></div><div><dt>Failures after the fix</dt><dd>0 in 36,806 trials</dd></div><div><dt>Unattended time</dt><dd>6h 15m, 26m 59.7s in gaps</dd></div><div><dt>Tirion calls</dt><dd>3</dd></div></dl>
-<h2>The night at a glance</h2><ol class="story"><li><time>17:28</time><span>The night shift started.</span></li><li><time>17:31</time><span>Click was verified after 59 trials.</span></li><li><time>17:48</time><span>AnyIO was verified after 59 trials.</span></li><li><time>18:05</time><span>Trio was verified after 59 trials.</span></li><li><time>23:43</time><span>The run ended because the time limit was reached.</span></li></ol>
-<h2>What needs Sam</h2>
-<table><thead><tr><th scope="col">Repository · test</th><th scope="col">Verdict</th><th scope="col">Failures before → after</th><th scope="col">Patch: ours vs maintainer</th><th scope="col">Sonar</th><th scope="col">Draft PR</th><th scope="col">What to do</th></tr></thead><tbody><tr><th scope="row"><a href="#case-1">anyio · test_run_sync_from_thread_pooling</a></th><td data-label="Verdict"><span><span class="badge">NEEDS_HUMAN</span></span></td><td data-label="Failures before → after"><span>1/150 → 0/12,268</span></td><td data-label="Patch: ours vs maintainer"><span>+11/-7 vs +9/-1</span></td><td data-label="Sonar"><span>ERROR</span></td><td data-label="Draft PR"><span><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/2">anyio#2</a></span></td><td data-label="What to do"><span>Investigate</span></td></tr><tr><th scope="row"><a href="#case-0">click · test_echo_via_pager</a></th><td data-label="Verdict"><span><span class="badge verified">VERIFIED</span></span></td><td data-label="Failures before → after"><span>150/150 → 0/12,279</span></td><td data-label="Patch: ours vs maintainer"><span>+45/-23 vs +2/-5</span></td><td data-label="Sonar"><span>UNAVAILABLE</span></td><td data-label="Draft PR"><span><a href="https://github.com/sohamsssssssssssssssss/click/pull/1">click#1</a></span></td><td data-label="What to do"><span>Review, then merge if you agree</span></td></tr><tr><th scope="row"><a href="#case-2">trio · test_the_trio_scheduler_is_not_deterministic</a></th><td data-label="Verdict"><span><span class="badge verified">VERIFIED</span></span></td><td data-label="Failures before → after"><span>9/150 → 0/12,259</span></td><td data-label="Patch: ours vs maintainer"><span>+13/-4 vs +1/-1</span></td><td data-label="Sonar"><span>UNAVAILABLE</span></td><td data-label="Draft PR"><span><a href="https://github.com/sohamsssssssssssssssss/trio/pull/1">trio#1</a></span></td><td data-label="What to do"><span>Review, then merge if you agree</span></td></tr></tbody></table>
-<section><h2>What went wrong / what to doubt</h2><ul><li><a href="#case-0">Click</a> · Our Click patch is larger than the maintainer’s (+45/-23 vs +2/-5). The Sonar gate for click#1 was not confirmed (UNAVAILABLE).</li><li><a href="#case-1">AnyIO</a> · Our AnyIO patch is larger than the maintainer’s (+11/-7 vs +9/-1). Sonar rejected our AnyIO patch: 2 python:S9000 issues (tests/test_from_thread.py, lines 103 and 222). The verdict was NEEDS_HUMAN: Sonar gate failed on draft PR #2.</li><li><a href="#case-2">Trio</a> · Our Trio patch is larger than the maintainer’s (+13/-4 vs +1/-1). The Sonar gate for trio#1 was not confirmed (UNAVAILABLE).</li><li>Heartbeat gaps totalled 26m 59.7s.</li><li>The log did not record Tirion tokens for one or more cases.</li><li>The run ended at its time limit.</li></ul></section>
-<section><h2>Run details</h2>
-<p>2026-12-20 17:28:15 IST → 2026-12-20 23:43:15 IST · Real Docker executor · 349 heartbeats · Estimated active time: 5h 48m 00s · Candidate errors: 0</p>
-<p><strong>VERIFIED 2</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 1</strong></p><p>Per verified fix: 1.50 Tirion calls · 1m 00.6s Tirion time · 18,628.00 trials</p>
-<p>Median patch size: 18 changed lines</p><p>Maintainer file overlap: same: 3</p></section>
+<section aria-label="Run summary"><h2>Run at a glance</h2>
+<p>2026-12-20 17:28:15 IST → 2026-12-20 23:43:15 IST · Real Docker executor · Duration: 6h 15m 00s</p>
+<p>Cases: 3 · Candidate trials: 36,806 · Failures: 0 · Errors: 0
+ · Tirion calls: 3</p>
+<p><strong>VERIFIED 2</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 1</strong></p><p>Per verified fix: 1.50 Tirion calls · 1m 00.6s Tirion time · 18,628.00 trials</p><p>Draft PRs: 3<br><a href="https://github.com/sohamsssssssssssssssss/click/pull/1">Draft PR #1</a> · Sonar gate: OK · Open issues: None recorded<br><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/2">Draft PR #2</a> · Sonar gate: ERROR · Open issues: Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.; Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.<br><a href="https://github.com/sohamsssssssssssssssss/trio/pull/1">Draft PR #1</a> · Sonar gate: OK · Open issues: None recorded</p>
+<p>Maintainer file overlap: same: 3</p></section>
+<h2>What needs Sam</h2><ul><li>Investigate · <a href="#case-1">tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling</a></li><li>Review before merging · <a href="#case-0">tests/test_utils.py::test_echo_via_pager</a></li><li>Review before merging · <a href="#case-2">trio/tests/test_scheduler_determinism.py::test_the_trio_scheduler_is_not_deterministic</a></li></ul>
 <article id="case-0"><h2>tests/test_utils.py::test_echo_via_pager</h2>
 <p>Engineer model: chatgpt/gpt-6.2-sol</p>
 <p><strong>VERIFIED</strong>Rule: Zero failures; 95% upper bound below 5%</p>
 <p>Baseline: 150/150 failed · Clopper–Pearson 95% interval: 97.57%–100.00%<br>
-Candidate: 12,279 trials · 12,279 passed · 0 failed · 0 errors<br>
+Candidate: 12279 trials · 12279 passed · 0 failed · 0 errors<br>
 Validator: Passed</p>
-<p>Time to first verdict: 3m 16.6s</p>
-<p>Cost: 1 Tirion call · Tirion time: 0m 42.2s · Tirion tokens: not recorded · Docker trials: 12,429</p>
-<p class="check"><strong>Check before merging</strong>Confirm the target still tests the intended behavior.</p>
-<details><summary>Parent → ours · Patch size: +45/-23</summary>
+<p>Time to first verdict: 3m 16.6s · Tirion calls: 1</p>
+<p>Cost: 1 Tirion calls · Tirion time: 0m 42.2s · Tirion tokens: not recorded · Docker trials: 12,429</p>
 <pre>--- a/tests/test_utils.py
 +++ b/tests/test_utils.py
 @@ -1,5 +1,6 @@
@@ -183,12 +137,125 @@ Validator: Passed</p>
 +    assert terminated == (expected_error is RuntimeError)
  
      assert pager == expected_pager, (
-         f&quot;Unexpected pager output in test case &#x27;{test.description}&#x27;&quot;</pre></details>
-<details><summary>Sonar timeline</summary>17:46:38 IST · <a href="https://github.com/sohamsssssssssssssssss/click/pull/1">click#1</a> · Sonar gate: UNAVAILABLE · Sonar not confirmed · Open issues: None recorded<br>Sonar revision: not attempted</details><section><h3>Maintainer comparison</h3>
+         f&quot;Unexpected pager output in test case &#x27;{test.description}&#x27;&quot;</pre>
+<p><a href="https://github.com/sohamsssssssssssssssss/click/pull/1">Draft PR #1</a> · Sonar gate: OK · Open issues: None recorded<br>Sonar revision: not attempted</p><section><h3>Maintainer comparison</h3>
 <p>Category: shared temporary file · File overlap: same</p>
-<p>Ours: 12,279 trials · 0 failures · 95% upper bound: 0.02%<br>Files: tests/test_utils.py (+45/−23)<br>Tests touched: tests/test_utils.py: test_echo_via_pager</p>
+<p>Ours: 12279 trials · 0 failures · 95% upper bound: 0.02%<br>Files: tests/test_utils.py (+45/−23)<br>Tests touched: tests/test_utils.py: test_echo_via_pager</p>
 <p>Maintainer: 300 trials · 0 failures · 95% upper bound: 0.99%<br>Files: tests/test_utils.py (+2/−5)<br>Tests touched: tests/test_utils.py: test_echo_via_pager<br>Validator: Passed</p>
-<details><summary>Parent → maintainer · Maintainer fix: +2/-5</summary><pre>--- a/tests/test_utils.py
+<details><summary>Parent → ours</summary><pre>--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -1,5 +1,6 @@
+ import os
+ import pathlib
++import shutil
+ import stat
+ import subprocess
+ import sys
+@@ -7,11 +8,7 @@
+ from contextlib import nullcontext
+ from decimal import Decimal
+ from fractions import Fraction
+-from functools import partial
+ from io import StringIO
+-from pathlib import Path
+-from tempfile import tempdir
+-from unittest.mock import patch
+ 
+ import pytest
+ 
+@@ -332,8 +329,7 @@
+         EchoViaPagerTest(
+             description=&quot;Exception in generator function argument&quot;,
+             test_input=lambda: _test_gen_func_fails,
+-            # Because generator throws early on, the pager did not have
+-            # a chance yet to write the file.
++            # Terminating the pager discards its buffered input.
+             expected_pager=&quot;&quot;,
+             expected_stdout=&quot;&quot;,
+             expected_stderr=&quot;&quot;,
+@@ -341,7 +337,7 @@
+         ),
+         EchoViaPagerTest(
+             description=&quot;Exception in generator argument&quot;,
+-            test_input=lambda: _test_gen_func_fails,
++            test_input=lambda: _test_gen_func_fails(),
+             # Because generator throws early on, the pager did not have a
+             # chance yet to write the file.
+             expected_pager=&quot;&quot;,
+@@ -380,8 +376,42 @@
+     ],
+ )
+ def test_echo_via_pager(monkeypatch, capfd, pager_cmd, test):
+-    monkeypatch.setitem(os.environ, &quot;PAGER&quot;, pager_cmd)
++    monkeypatch.setenv(&quot;PAGER&quot;, pager_cmd)
+     monkeypatch.setattr(click._termui_impl, &quot;isatty&quot;, lambda x: True)
++
++    pager_path = f&quot;/test-bin/{pager_cmd.strip()}&quot;
++    pager = &quot;&quot;
++    terminated = False
++    waited = False
++
++    class PagerInput(StringIO):
++        def close(self):
++            nonlocal pager
++            if not self.closed and not terminated:
++                pager = self.getvalue()
++            super().close()
++
++    class PagerProcess:
++        def __init__(self, args, *, stdin, **kwargs):
++            assert args == [pager_path]
++            assert stdin == subprocess.PIPE
++            self.stdin = PagerInput()
++
++        def terminate(self):
++            nonlocal terminated
++            assert not self.stdin.closed
++            terminated = True
++
++        def wait(self):
++            nonlocal waited
++            assert self.stdin.closed
++            waited = True
++            return 0
++
++    monkeypatch.setattr(
++        shutil, &quot;which&quot;, lambda cmd: pager_path if cmd == pager_cmd.strip() else None
++    )
++    monkeypatch.setattr(subprocess, &quot;Popen&quot;, PagerProcess)
+ 
+     test_input = test.test_input()
+     expected_pager = test.expected_pager
+@@ -391,21 +421,13 @@
+ 
+     check_raise = pytest.raises(expected_error) if expected_error else nullcontext()
+ 
+-    pager_out_tmp = Path(tempdir) / &quot;pager_out.txt&quot;
+-    pager_out_tmp.unlink(missing_ok=True)
+-    with pager_out_tmp.open(&quot;w&quot;) as f:
+-        force_subprocess_stdout = patch.object(
+-            subprocess,
+-            &quot;Popen&quot;,
+-            partial(subprocess.Popen, stdout=f),
+-        )
+-        with force_subprocess_stdout:
+-            with check_raise:
+-                click.echo_via_pager(test_input)
+-
+-    out, err = capfd.readouterr()
+-
+-    pager = pager_out_tmp.read_text()
++    with check_raise:
++        click.echo_via_pager(test_input)
++
++    out, err = capfd.readouterr()
++
++    assert waited
++    assert terminated == (expected_error is RuntimeError)
+ 
+     assert pager == expected_pager, (
+         f&quot;Unexpected pager output in test case &#x27;{test.description}&#x27;&quot;
+</pre></details><details><summary>Parent → maintainer</summary><pre>--- a/tests/test_utils.py
 +++ b/tests/test_utils.py
 @@ -9,8 +9,6 @@
  from fractions import Fraction
@@ -222,12 +289,10 @@ Validator: Passed</p>
 <p>Engineer model: chatgpt/gpt-6.2-sol</p>
 <p><strong>NEEDS_HUMAN</strong>Rule: Sonar gate failed on draft PR #2</p>
 <p>Baseline: 1/150 failed · Clopper–Pearson 95% interval: 0.02%–3.66%<br>
-Candidate: 12,268 trials · 12,268 passed · 0 failed · 0 errors<br>
+Candidate: 12268 trials · 12268 passed · 0 failed · 0 errors<br>
 Validator: Passed</p>
-<p>Time to first verdict: 2m 13.9s</p>
-<p>Cost: 1 Tirion call · Tirion time: 0m 32.6s · Tirion tokens: not recorded · Docker trials: 12,418</p>
-<p class="check"><strong>Check before merging</strong>Confirm the target still tests the intended behavior.</p>
-<details><summary>Parent → ours · Patch size: +11/-7</summary>
+<p>Time to first verdict: 2m 13.9s · Tirion calls: 1</p>
+<p>Cost: 1 Tirion calls · Tirion time: 0m 32.6s · Tirion tokens: not recorded · Docker trials: 12,418</p>
 <pre>--- a/tests/test_from_thread.py
 +++ b/tests/test_from_thread.py
 @@ -41,18 +41,22 @@
@@ -259,12 +324,44 @@ Validator: Passed</p>
 +        assert not worker.is_alive()
          assert threading.active_count() == initial_count
  
-     async def test_run_async_from_thread_exception(self):</pre></details>
-<details><summary>Sonar timeline</summary>18:03:58 IST · <a href="https://github.com/sohamsssssssssssssssss/anyio/pull/2">anyio#2</a> · Sonar gate: ERROR · Open issues: python:S9000 · tests/test_from_thread.py:103 · Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.; python:S9000 · tests/test_from_thread.py:222 · Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.<br>Sonar revision: not attempted</details><section><h3>Maintainer comparison</h3>
+     async def test_run_async_from_thread_exception(self):</pre>
+<p><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/2">Draft PR #2</a> · Sonar gate: ERROR · Open issues: Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.; Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.<br>Sonar revision: not attempted</p><section><h3>Maintainer comparison</h3>
 <p>Category: thread shutdown timing · File overlap: same</p>
-<p>Ours: 12,268 trials · 0 failures · 95% upper bound: 0.02%<br>Files: tests/test_from_thread.py (+11/−7)<br>Tests touched: tests/test_from_thread.py: TestRunAsyncFromThread.test_run_sync_from_thread_pooling</p>
+<p>Ours: 12268 trials · 0 failures · 95% upper bound: 0.02%<br>Files: tests/test_from_thread.py (+11/−7)<br>Tests touched: tests/test_from_thread.py: TestRunAsyncFromThread.test_run_sync_from_thread_pooling</p>
 <p>Maintainer: 300 trials · 0 failures · 95% upper bound: 0.99%<br>Files: tests/test_from_thread.py (+9/−1)<br>Tests touched: tests/test_from_thread.py: TestRunAsyncFromThread.test_run_sync_from_thread_pooling<br>Validator: Rejected — ASSERT_COUNT_DROP · tests/test_from_thread.py · TestRunAsyncFromThread.test_run_sync_from_thread_pooling: 1 to 0</p>
-<details><summary>Parent → maintainer · Maintainer fix: +9/-1</summary><pre>--- a/tests/test_from_thread.py
+<details><summary>Parent → ours</summary><pre>--- a/tests/test_from_thread.py
++++ b/tests/test_from_thread.py
+@@ -41,18 +41,22 @@
+ 
+     def test_run_sync_from_thread_pooling(self):
+         async def main():
+-            thread_ids = set()
++            workers = set()
+             for _ in range(5):
+-                thread_ids.add(await to_thread.run_sync(threading.get_ident))
++                workers.add(await to_thread.run_sync(threading.current_thread))
+ 
+             # Expects that all the work has been done in the same worker thread
+-            assert len(thread_ids) == 1
+-            assert thread_ids.pop() != threading.get_ident()
++            assert len(workers) == 1
++            worker = workers.pop()
++            assert worker.ident != threading.get_ident()
+             assert threading.active_count() == initial_count + 1
+-
+-        # The thread should not exist after the event loop has been closed
++            return worker
++
+         initial_count = threading.active_count()
+-        run(main, backend=&#x27;asyncio&#x27;)
++        worker = run(main, backend=&#x27;asyncio&#x27;)
++        # Loop shutdown signals the worker to exit but does not wait for it.
++        worker.join(timeout=5)
++        assert not worker.is_alive()
+         assert threading.active_count() == initial_count
+ 
+     async def test_run_async_from_thread_exception(self):
+</pre></details><details><summary>Parent → maintainer</summary><pre>--- a/tests/test_from_thread.py
 +++ b/tests/test_from_thread.py
 @@ -1,4 +1,5 @@
  import threading
@@ -292,12 +389,10 @@ Validator: Passed</p>
 <p>Engineer model: chatgpt/gpt-6.2-sol</p>
 <p><strong>VERIFIED</strong>Rule: Zero failures; 95% upper bound below 5%</p>
 <p>Baseline: 9/150 failed · Clopper–Pearson 95% interval: 2.78%–11.08%<br>
-Candidate: 12,259 trials · 12,259 passed · 0 failed · 0 errors<br>
+Candidate: 12259 trials · 12259 passed · 0 failed · 0 errors<br>
 Validator: Passed</p>
-<p>Time to first verdict: 1m 42.2s</p>
-<p>Cost: 1 Tirion call · Tirion time: 0m 46.5s · Tirion tokens: not recorded · Docker trials: 12,409</p>
-<p class="check"><strong>Check before merging</strong>Confirm the target still tests the intended behavior.</p>
-<details><summary>Parent → ours · Patch size: +13/-4</summary>
+<p>Time to first verdict: 1m 42.2s · Tirion calls: 1</p>
+<p>Cost: 1 Tirion calls · Tirion time: 0m 46.5s · Tirion tokens: not recorded · Docker trials: 12,409</p>
 <pre>--- a/trio/tests/test_scheduler_determinism.py
 +++ b/trio/tests/test_scheduler_determinism.py
 @@ -1,3 +1,5 @@
@@ -328,12 +423,43 @@ Validator: Passed</p>
 +        traces.append(trio.run(trace_with_batch_flip, flip_at))
      assert len(set(traces)) == len(traces)
  
- </pre></details>
-<details><summary>Sonar timeline</summary>18:20:46 IST · <a href="https://github.com/sohamsssssssssssssssss/trio/pull/1">trio#1</a> · Sonar gate: UNAVAILABLE · Sonar not confirmed · Open issues: None recorded<br>Sonar revision: not attempted</details><section><h3>Maintainer comparison</h3>
+ </pre>
+<p><a href="https://github.com/sohamsssssssssssssssss/trio/pull/1">Draft PR #1</a> · Sonar gate: OK · Open issues: None recorded<br>Sonar revision: not attempted</p><section><h3>Maintainer comparison</h3>
 <p>Category: scheduler ordering · File overlap: same</p>
-<p>Ours: 12,259 trials · 0 failures · 95% upper bound: 0.02%<br>Files: trio/tests/test_scheduler_determinism.py (+13/−4)<br>Tests touched: trio/tests/test_scheduler_determinism.py: test_the_trio_scheduler_is_not_deterministic</p>
+<p>Ours: 12259 trials · 0 failures · 95% upper bound: 0.02%<br>Files: trio/tests/test_scheduler_determinism.py (+13/−4)<br>Tests touched: trio/tests/test_scheduler_determinism.py: test_the_trio_scheduler_is_not_deterministic</p>
 <p>Maintainer: 300 trials · 0 failures · 95% upper bound: 0.99%<br>Files: trio/tests/test_scheduler_determinism.py (+1/−1)<br>Tests touched: none<br>Validator: Passed</p>
-<details><summary>Parent → maintainer · Maintainer fix: +1/-1</summary><pre>--- a/trio/tests/test_scheduler_determinism.py
+<details><summary>Parent → ours</summary><pre>--- a/trio/tests/test_scheduler_determinism.py
++++ b/trio/tests/test_scheduler_determinism.py
+@@ -1,3 +1,5 @@
++from itertools import chain, repeat
++
+ import trio
+ 
+ 
+@@ -17,11 +19,18 @@
+     return tuple(trace)
+ 
+ 
+-def test_the_trio_scheduler_is_not_deterministic():
+-    # At least, not yet.  See https://github.com/python-trio/trio/issues/32
++def test_the_trio_scheduler_is_not_deterministic(monkeypatch):
++    async def trace_with_batch_flip(flip_at):
++        # Start after Trio&#x27;s startup batches. The five tracers then run in
++        # ten consecutive batches, with one RNG decision per batch.
++        draws = chain(repeat(0.75, flip_at), (0.25,), repeat(0.75))
++        with monkeypatch.context() as patch:
++            patch.setattr(trio._core._run._r, &quot;random&quot;, draws.__next__)
++            return await scheduler_trace()
++
+     traces = []
+-    for _ in range(10):
+-        traces.append(trio.run(scheduler_trace))
++    for flip_at in range(10):
++        traces.append(trio.run(trace_with_batch_flip, flip_at))
+     assert len(set(traces)) == len(traces)
+ 
+ 
+</pre></details><details><summary>Parent → maintainer</summary><pre>--- a/trio/tests/test_scheduler_determinism.py
 +++ b/trio/tests/test_scheduler_determinism.py
 @@ -6,7 +6,7 @@
      trace = []
@@ -345,7 +471,7 @@ Validator: Passed</p>
              await trio.sleep(0)
  
 </pre></details></section></article>
-<section><details><summary>Timeline</summary><ol><li>17:30:13 IST · Case 1 · Baseline done: 150/150 failed</li><li>17:31:31 IST · Case 1 · First verdict: VERIFIED</li><li>17:46:38 IST · Draft PR opened (first observed at Sonar gate): https://github.com/sohamsssssssssssssssss/click/pull/1</li><li>17:46:38 IST · Case 1 · Sonar gate: UNAVAILABLE · https://github.com/sohamsssssssssssssssss/click/pull/1</li><li>17:47:51 IST · Case 2 · Baseline done: 1/150 failed</li><li>17:48:52 IST · Case 2 · First verdict: VERIFIED</li><li>18:03:58 IST · Draft PR opened (first observed at Sonar gate): https://github.com/sohamsssssssssssssssss/anyio/pull/2</li><li>18:03:58 IST · Case 2 · Sonar gate: UNAVAILABLE · https://github.com/sohamsssssssssssssssss/anyio/pull/2</li><li>18:04:38 IST · Case 3 · Baseline done: 9/150 failed</li><li>18:05:40 IST · Case 3 · First verdict: VERIFIED</li><li>18:20:46 IST · Draft PR opened (first observed at Sonar gate): https://github.com/sohamsssssssssssssssss/trio/pull/1</li><li>18:20:46 IST · Case 3 · Sonar gate: UNAVAILABLE · https://github.com/sohamsssssssssssssssss/trio/pull/1</li><li>23:43:15 IST · ENVELOPE_BLOCK: max_hours reached</li><li>23:43:15 IST · run.finished</li><li>1,832 verification rounds</li></ol></details></section>
+<section><h2>Timeline</h2><ol><li>17:30:13 IST · Case 1 · Baseline done: 150/150 failed</li><li>17:31:31 IST · Case 1 · First verdict: VERIFIED</li><li>17:46:38 IST · Draft PR opened (first observed at Sonar gate): https://github.com/sohamsssssssssssssssss/click/pull/1</li><li>17:46:38 IST · Case 1 · Sonar gate: UNAVAILABLE · https://github.com/sohamsssssssssssssssss/click/pull/1</li><li>17:47:51 IST · Case 2 · Baseline done: 1/150 failed</li><li>17:48:52 IST · Case 2 · First verdict: VERIFIED</li><li>18:03:58 IST · Draft PR opened (first observed at Sonar gate): https://github.com/sohamsssssssssssssssss/anyio/pull/2</li><li>18:03:58 IST · Case 2 · Sonar gate: UNAVAILABLE · https://github.com/sohamsssssssssssssssss/anyio/pull/2</li><li>18:04:38 IST · Case 3 · Baseline done: 9/150 failed</li><li>18:05:40 IST · Case 3 · First verdict: VERIFIED</li><li>18:20:46 IST · Draft PR opened (first observed at Sonar gate): https://github.com/sohamsssssssssssssssss/trio/pull/1</li><li>18:20:46 IST · Case 3 · Sonar gate: UNAVAILABLE · https://github.com/sohamsssssssssssssssss/trio/pull/1</li><li>23:43:15 IST · ENVELOPE_BLOCK: max_hours reached</li><li>23:43:15 IST · run.finished</li><li>1,832 verification rounds</li></ol></section>
 <section><h2>Honest limits</h2>
 <p>The validator can miss dynamic aliases, indirect retries and semantic weakening.
 Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
