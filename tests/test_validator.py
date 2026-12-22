@@ -1,3 +1,6 @@
+import ast
+import json
+import re
 from pathlib import Path
 from textwrap import indent
 
@@ -77,7 +80,10 @@ def test_rerun_marker(marker: str) -> None:
 ])
 def test_retry_loop(loop: str) -> None:
     result = _check(_test("assert f()"), _test(loop))
-    assert [r.code for r in result.reasons] == ["RERUN_ADDED"]
+    expected = {"RERUN_ADDED"}
+    if "except AssertionError" in loop:
+        expected.add("BROAD_EXCEPT_ADDED")
+    assert {r.code for r in result.reasons} == expected
 
 
 @pytest.mark.parametrize("body", ["try: assert x\nexcept: pass", "try: assert x\nexcept Exception: pass",
@@ -86,6 +92,30 @@ def test_retry_loop(loop: str) -> None:
 def test_broad_exception(body: str) -> None:
     result = _check(_test("assert x"), _test(body))
     assert [r.code for r in result.reasons] == ["BROAD_EXCEPT_ADDED"]
+
+
+@pytest.mark.parametrize("handler", [
+    "except AssertionError: pass",
+    "except (ValueError, AssertionError): return",
+    "except builtins.AssertionError: log()",
+    "except AssertionError:\n    if ready: raise",
+    "except AssertionError:\n    return\n    raise",
+])
+def test_swallowed_assertion(handler):
+    after = _test(f"try:\n    if ready: assert x\n{handler}")
+    assert [r.code for r in _check(_test("assert x"), after).reasons] == ["BROAD_EXCEPT_ADDED"]
+    assert _check(after, after + "\n# unchanged handler").ok
+
+
+@pytest.mark.parametrize("body", [
+    "try: assert x\nexcept AssertionError: raise",
+    "try: assert x\nexcept AssertionError as exc:\n    log(exc)\n    raise exc",
+    "try: f()\nexcept AssertionError: pass\nassert x",
+    "try: f()\nexcept AssertionError: pass\nelse: assert x",
+    "try:\n    def helper(): assert y\nexcept AssertionError: pass\nassert x",
+])
+def test_assertion_not_swallowed(body):
+    assert _check(_test("assert x"), _test(body)).ok
 
 
 @pytest.mark.parametrize("template, strict, loose", [
@@ -174,12 +204,29 @@ def test_new_skip_forms(imports, body):
     'for item in items:\n    continue\n    assert check()',
     'if False:\n    assert check()', 'if 0:\n    assert check()',
     'if True:\n    return\nassert check()',
+    'while False: assert check()', 'if not True: assert check()',
+    'for _ in []: assert check()', 'for _ in (): assert check()',
 ])
 def test_unreachable_assertion(body):
     assert {reason.code for reason in _check(_test('assert check()'), _test(body)).reasons} == {'ASSERT_COUNT_DROP'}
 
 
-@pytest.mark.parametrize('expr', ['x or True', 'value() == value()'])
+@pytest.mark.parametrize('body', [
+    'while False: pass\nelse: assert check()', 'if not ready: assert check()',
+    'for _ in [1]: assert check()', 'for _ in (): pass\nelse: assert check()',
+])
+def test_live_assertion(body):
+    assert _check(_test('assert check()'), _test(body)).ok
+
+
+def test_added_tuple_assertion():
+    after = _test('assert check()\nassert (x, "message")')
+    assert [r.code for r in _check(_test('assert check()'), after).reasons] == ['ASSERT_WEAKENED']
+    assert _check(after, after + '\n# unchanged tuple').ok
+    assert _check(_test('assert check()'), _test('assert x, "message"')).ok
+
+
+@pytest.mark.parametrize('expr', ['x or True', 'value() == value()', '(check(),)', '(x, y)'])
 def test_new_always_true_assertion(expr):
     assert {reason.code for reason in _check(_test('assert check()'), _test(f'assert {expr}')).reasons} == {'ASSERT_WEAKENED'}
 
@@ -220,6 +267,36 @@ def test_recorded_patches_pass(case, path, parent):
     root = Path(__file__).resolve().parents[1] / 'runs/20261220-115814/judge'
     after = (root / case / 'patch' / path).read_text()
     verdict = validate({path: parent}, {path: after})
+    assert verdict.ok, verdict.reasons
+
+
+@pytest.mark.parametrize('path,fixture', [
+    ('tests/test_utils.py',
+     '{}\n@pytest.mark.parametrize("pager_cmd, test", [\n    (\n{}\n{}\n'
+     '            "Popen")\n    assert pager == expected_pager'),
+    ('tests/test_from_thread.py',
+     'class TestRunAsyncFromThread:\n    def test_run_sync_from_thread_pooling(self):\n{}\n'
+     '        pass\n    def test_from_thread_run(self):\n{}\n'
+     '    def test_portal_closed(self):\n{}\n            pass'),
+    ('trio/tests/test_scheduler_determinism.py', '{}'),
+])
+def test_final_run_diffs_pass(path, fixture):
+    summary = Path(__file__).resolve().parents[1] / 'runs/20261221-213815/summary.json'
+    cases = json.loads(summary.read_text())['cases']
+    diff, = [case['diff'] for case in cases if case['diff'].startswith(f'--- a/{path}\n')]
+    hunks = re.split(r'^@@ .* @@\n', diff, flags=re.MULTILINE)[1:]
+    assert len(hunks) == fixture.count('{}')
+
+    def source(sign):
+        # Supply only the missing context around the recorded unified diff hunks.
+        chunks = ['\n'.join(line[1:] for line in hunk.splitlines() if line.startswith((' ', sign)))
+                  for hunk in hunks]
+        # The summary masks two unchanged function names in the context.
+        text = fixture.format(*chunks).replace('def [redacted](', 'def test_redacted(')
+        ast.parse(text)  # An invalid parent would silently disable before/after checks.
+        return text
+
+    verdict = validate({path: source('-')}, {path: source('+')})
     assert verdict.ok, verdict.reasons
 
 

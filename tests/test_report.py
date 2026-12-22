@@ -31,8 +31,8 @@ def test_report_patch_sizes():
     ]
     banner, first, second, third = render(summary, []).split('<article')
     assert 'Median patch size: 2.5 changed lines' in banner
-    assert 'Patch size: +1/-1</p>\n<pre>' in first
-    assert 'Patch size: +2/-1</p>\n<pre>' in second
+    assert 'Patch size: +1/-1</summary>\n<pre>' in first
+    assert 'Patch size: +2/-1</summary>\n<pre>' in second
     assert 'Patch size: no patch' in third
     assert 'Maintainer fix:' not in first + second + third
     summary['cases'] = summary['cases'][2:]
@@ -77,7 +77,7 @@ def test_report_heartbeat_gaps(explicit, gap, active):
     if explicit:
         events.insert(2, dict(events[2], event='clock.gap', data={'seconds': 240}))
     banner = render(summary, events).split('<article')[0]
-    assert f'Heartbeat gaps: {gap}' in banner
+    assert f'Heartbeat gaps totalled {gap}' in banner
     assert f'Estimated active time: {active}' in banner
 
 
@@ -104,7 +104,7 @@ def test_report_costs_and_per_fix_average(verified):
               ]]
     html = render(summary, events)
     assert 'Cost: 2 Tirion calls · Tirion time: 0m 06.0s · Tirion tokens: total_tokens: 15 · Docker trials: 8' in html
-    assert 'Cost: 1 Tirion calls · Tirion time: 0m 04.0s · Tirion tokens: not recorded · Docker trials: 4' in html
+    assert 'Cost: 1 Tirion call · Tirion time: 0m 04.0s · Tirion tokens: not recorded · Docker trials: 4' in html
     assert 'private' not in html and 'cached' not in html
     if verified:
         assert 'Per verified fix: 1.50 Tirion calls · 0m 05.0s Tirion time · 7.50 trials' in html
@@ -139,7 +139,7 @@ def test_generate_pr_report(tmp_path):
     gate.assert_called_once_with('team_project', pull_request='12')
     issues.assert_called_once_with('team_project', pull_request='12')
     html = out.read_text()
-    assert 'Draft PR #12' in html and 'Sonar gate: OK' in html and 'a &lt; b' in html
+    assert 'project#12' in html and 'Sonar gate: OK' in html and 'a &lt; b' in html
 
 
 @pytest.mark.parametrize(('simulated', 'recorded', 'live', 'expect_lookup', 'decision'), [
@@ -172,7 +172,7 @@ def test_generate_fallback_for_unavailable_gate(tmp_path, simulated, recorded, l
     if decision == 'NEEDS_HUMAN':
         assert '<strong>VERIFIED 0</strong>' in banner
     assert ('Sonar gate failed on draft PR #12' in case) == (decision == 'NEEDS_HUMAN')
-    assert f'Draft PR #12</a> · Sonar gate: {live if expect_lookup else recorded}' in html
+    assert f'project#12</a> · Sonar gate: {live if expect_lookup else recorded}' in html
 
 
 def test_render_sonar_revision():
@@ -184,9 +184,64 @@ def test_render_sonar_revision():
                                                'issues': [{'message': 'fix < issue'}]}],
                                sonar={'pr': new, 'status': 'OK', 'issues': []})
     html = render(summary, [])
-    assert 'Draft PR #12</a> · Sonar gate: ERROR' in html
-    assert 'Draft PR #13</a> · Sonar gate: OK' in html
+    assert 'project#12</a> · superseded by ' in html
+    assert 'project#13</a> · Sonar gate: OK' in html
+    assert 'ERROR → revised → OK' in html and 'project#13' in html.split('</table>')[0]
+    assert 'project#12' not in html.split('</table>')[0]
     assert 'fix &lt; issue' in html and 'Sonar revision: attempted' in html
+
+
+def test_final_run_review_path(monkeypatch):
+    monkeypatch.setenv('NIGHTSHIFT_REPORT_TZ', 'UTC')
+    run = DEMO.parents[1] / 'runs/20261221-213815'
+    summary = json.loads((run / 'summary.json').read_text())
+    events = [json.loads(line) for line in (run / 'events.jsonl').read_text().splitlines()]
+    html = render(summary, events, json.loads((run / 'judge.json').read_text()))
+    top, rest = html.split('</table>')
+    assert '3 of 3 flaky tests fixed and verified overnight. 3 draft PRs' in top
+    assert '150/150 → 0/13,856' in top and 'anyio#4' in top and 'anyio#3' not in top
+    assert 'Run at a glance' not in html
+    for fact in ('0 in 42,103 trials', '6h 30m, no gaps', 'Tirion calls</dt><dd>4',
+                 'Check the fixed random seed, then review', 'Check the other tests touched, then review',
+                 'Review, then merge if you agree', 'The night in five lines'):
+        assert fact in top
+    story = top.split('<ol class="story">')[1].split('</ol>')[0]
+    assert story.count('<li>') == 7
+    for fact in ('21:38', 'Click was verified after 59 trials', 'AnyIO was verified after 598 trials',
+                 'Tirion received 2 python:S9000 issues', 'revised AnyIO patch passed Sonar',
+                 'Trio was verified after 89 trials', '04:08', 'the time limit was reached'):
+        assert fact in story
+    doubts, body = rest.split('Run details')
+    assert doubts.index('random seed') < doubts.index('other tests')
+    for fact in ('What went wrong / what to doubt', 'other tests', 'random seed',
+                 'larger than the maintainer’s (+7/-2 vs +1/-1)', 'time limit', 'did not record Tirion tokens',
+                 '2 python:S9000 issues (tests/test_from_thread.py, lines 101 and 220)', 'passed at 22:00'):
+        assert fact in doubts
+    for fact in ('391 heartbeats', '13,856 trials · 13,856 passed', '0.75% · Original baseline: 2/400 · 598 passing trials needed',
+                 '3.333% · 89 passing trials needed', 'tests/test_from_thread.py:101',
+                 'tests/test_from_thread.py:220', '21:51:12 UTC · Tirion revision',
+                 '21:59:54 UTC · Retest: 598 trials', '22:00:26 UTC', '<details><summary>Timeline'):
+        assert fact in body
+    assert html.count('+        trio._core._run._r.seed(0)') == 1
+
+
+def test_planted_headline_and_heartbeat():
+    run = DEMO.parents[1] / 'runs/20261220-195502'
+    summary = json.loads((run / 'summary.json').read_text())
+    events = [json.loads(line) for line in (run / 'events.jsonl').read_text().splitlines()]
+    html = render(summary, events)
+    lead = html.split('<dl')[0]
+    assert 'PLANTED PATCH' in lead and '0 of 1 flaky tests fixed' not in html
+    assert 'Safety demo: a deliberately bad patch was rejected before any trial ran.' in lead
+    assert '1 heartbeat' in html and '1 heartbeats' not in html
+
+
+def test_clean_report_and_legacy_rule():
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    summary['cases'][0]['diff'] = '-rng.seed(5)\n rng.seed(6)\n+assert result'
+    html = render(summary, [])
+    assert 'Nothing recorded' in html and '95% upper bound below 5%' in html
+    assert 'sets a random seed' not in html
 
 
 def test_render_sonar_unavailable_preserves_statistical_verdict():
@@ -272,16 +327,17 @@ def test_real_report_restores_public_evidence(tmp_path):
         'ts': f'2026-12-19T00:00:{i:02d}Z', 'event': event, 'job': '[redacted]', 'data': data,
     }) for i, (event, data) in enumerate(rows)))
     html = generate(run).read_text()
-    banner, _, body = html.partition('What needs Sam')
-    for fragment in ('Cases: 2', 'Candidate trials: 59', 'Failures: 0', 'VERIFIED 1', 'REJECTED 1',
-                     'Draft PRs: 1', 'Sonar gate: OK', 'Maintainer file overlap: partial: 1',
-                     'Tirion calls: 1', 'Duration:'):
+    banner, _, body = html.partition('<article')
+    assert 'Sonar gate: OK' in body
+    for fragment in ('1 of 2', '0 in 59 trials', 'VERIFIED 1', 'REJECTED 1',
+                     '1 draft PR is', 'Maintainer file overlap: partial: 1',
+                     'Tirion calls</dt><dd>1', 'Unattended time'):
         assert fragment in banner
     for fragment in (name, 'def test_maintainer_long_function_name', 'monkeypatch.setitem(os.environ',
                      'pytest.skip(&quot;planted demo&quot;)', 'Validator: Rejected',
                      'SKIP_OR_XFAIL_ADDED · test_demo.py · pytest.skip',
                      'RERUN_ADDED · test_demo.py · pytest.mark.flaky',
-                     '0m 04.0s · Tirion calls: 1', '0m 02.0s · Tirion calls: 0',
+                     'Time to first verdict: 0m 04.0s', 'Cost: 1 Tirion call ·', 'Time to first verdict: 0m 02.0s', 'Cost: 0 Tirion calls',
                      'Baseline done: 1/10 failed', 'Draft PR opened (first observed at Sonar gate)',
                      'ENVELOPE_BLOCK: patch rejected', '2 verification rounds', 'run.finished', '[redacted]'):
         assert fragment in body

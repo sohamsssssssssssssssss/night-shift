@@ -71,10 +71,18 @@ const fetchSonar: SonarFetcher = async (pr, files, timeout) => {
   return JSON.parse((await result).stdout);
 };
 
-function emitEngineerUsage(emit: Driver['emit'], usage: unknown) {
-  if (!usage || typeof usage !== 'object' || Array.isArray(usage)) return;
-  const tokens = Object.fromEntries(Object.entries(usage).filter(([, value]) =>
-    typeof value === 'number' && Number.isFinite(value)));
+const tokenFields = new Set(['input_tokens', 'output_tokens', 'total_tokens', 'reasoning_output_tokens',
+  'cached_input_tokens', 'cache_write_input_tokens']);
+
+export function emitEngineerUsage(emit: Driver['emit'], usage: unknown) {
+  if (!usage || typeof usage !== 'object') return;
+  // result-json includes overlapping session totals and pricing; count only this turn.
+  const turn = 'turn' in usage ? usage.turn : usage;
+  if (!turn || typeof turn !== 'object') return;
+  if ('provider_requests' in turn && Array.isArray(turn.provider_requests) && turn.provider_requests.some(
+    request => request?.usage_authority && request.usage_authority !== 'provider_reported')) return;
+  const tokens = Object.fromEntries(Object.entries(turn).filter(([key, value]) =>
+    tokenFields.has(key) && Number.isSafeInteger(value) && value >= 0));
   if (Object.keys(tokens).length) emit('engineer.usage', { tokens });
 }
 

@@ -1,5 +1,7 @@
 # Night Shift
 
+[![Tests](https://github.com/sohamsssssssssssssssss/night-shift/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/sohamsssssssssssssssss/night-shift/actions/workflows/tests.yml)
+
 **Night Shift proposes test-only fixes for flaky pytest tests overnight and shows the evidence by morning.**
 
 Flaky tests waste team time on reruns and on deciding whether a failure is real.<br>
@@ -137,7 +139,7 @@ The [final unattended Docker run](runs/20261221-213815/morning-report.html) ran 
 - Tirion made one revision in **12 s**. Night Shift ran a new baseline and **598 candidate trials** before opening the replacement draft.
 - **03:30:26:** [anyio#4](https://github.com/sohamsssssssssssssssss/anyio/pull/4), which supersedes anyio#3, received gate `OK`.
 
-**Cost per verified fix:** **1.33 Tirion calls**, **29.8 s Tirion time**, and **14,267.67 trials** as counted in the morning report (final-patch candidate trials plus their baselines, excluding the first AnyIO patch’s trials). Tokens were not recorded.
+**Cost per verified fix:** **1.33 Tirion calls**, **29.8 s Tirion time**, and **14,267.67 trials** as counted in the morning report (final-patch candidate trials plus their baselines, excluding the first AnyIO patch’s trials). Tirion's saved responses report 275,432 input and 1,921 output tokens across the four calls; that run did not write them to its public log, and later runs do.
 
 **Maintainer comparison.** The [judge replay](runs/20261221-213815/judge.json) ran each maintainer fix for **300 trials with 0 failures**. Our validator would refuse the AnyIO maintainer fix with `ASSERT_COUNT_DROP`. Our rule is stricter; that does not make the maintainer's fix wrong.
 
@@ -195,12 +197,12 @@ PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](htt
 | Tool | Role |
 | --- | --- |
 | Tirion | Wrote all project code and ran as the headless engineer in Night Shift runs. |
-| OpenAI GPT-6.2 Sol via Tirion | Model used for the engineer and development. |
+| OpenAI GPT-6.3 Astra | Via Tirion: development of the first PRs and some of the last. Via Codex: planning review and a read-only review on 22 Dec, with no code changes. |
+| OpenAI GPT-6.2 Sol via Tirion | Development of later PRs, and the pinned headless engineer in the final night run. |
 | NVIDIA Nemotron | One abandoned attempt. |
 | Anthropic Claude | Planning, task prompts, and diff review; wrote no merged code directly. |
-| Codex | External AI reviewer; performed a read-only review on 22 Dec and made no code changes. |
 
-Development PRs use Sonar-gated auto-merge; Sam reviews. Runner, validator, verdict, and envelope changes were reviewed by Claude before Sam merged them. Night Shift never merged fork PRs.
+Development PRs use Sonar-gated auto-merge; Sam reviews. Runner, validator, verdict, and envelope changes were reviewed by Claude before Sam merged them, except report and judge PR #30, which was merged first and reviewed afterwards. Night Shift never merged fork PRs.
 
 ## Hackathon checklist
 

@@ -26,6 +26,7 @@ async function run(t: TestContext, scenario: string) {
     '--test', target, '--image', 'img', '--baseline-n', '2', '--candidate-n', '59'], { env });
   const record = JSON.parse(readFileSync(join(engineer, 'engineer.json'), 'utf8'));
   assert.ok(!readdirSync(engineer).some(name => name.startsWith('tirion-state-')));
+  if (record.tirion?.error) t.diagnostic(`Fake engineer stderr: ${record.tirion.error}`);
   const calls = readFileSync(join(engineer, 'work/.pytest_cache/calls'), 'utf8').length;
   const history = readFileSync(join(dir, 'checkpoints.jsonl'), 'utf8').trim().split('\n');
   const log = join(root, 'state/simulated-runs', JSON.parse(history[0]).runId);
