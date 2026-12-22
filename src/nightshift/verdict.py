@@ -75,8 +75,10 @@ def decide(
 ) -> Outcome:
     if not validation.ok:
         return Outcome(Decision.REJECTED, tuple(reason.code for reason in validation.reasons))
-    if baseline.failed == 0:
+    if baseline.failed == 0 or baseline.total == 0:
         return Outcome(Decision.NEEDS_HUMAN, ("flake not reproduced",))
+    if baseline.errored / baseline.total > policy.max_error_rate:
+        return Outcome(Decision.NEEDS_HUMAN, ("too many errored baseline trials",))
     if candidate.total == 0:
         return Outcome(Decision.UNPROVEN, ("no candidate trials",), minimum_passes(baseline, policy))
     if candidate.errored / candidate.total > policy.max_error_rate:

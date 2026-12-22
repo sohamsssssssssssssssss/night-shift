@@ -67,7 +67,7 @@ Resume promptly in B with the command printed by A (equivalent below). Don't sta
 npm --prefix crew run night -- --resume "$run"
 ```
 
-You needn't wait for the full ten-minute budget. To watch progress, run the ID and `tail` commands again in a separate terminal. After a new `candidate.complete`, press Ctrl-C once in the resumed terminal and let it stop cleanly. In B, check the evidence:
+The smoke plan stops 30 minutes after it first started, including downtime. You needn't wait that long. To watch progress, run the ID and `tail` commands again in a separate terminal. After a new `candidate.complete`, press Ctrl-C once in the resumed terminal and let it stop cleanly. In B, check the evidence:
 
 ```sh
 grep -E 'crash\.detected|run\.resumed|candidate\.complete' "$run/events.jsonl"

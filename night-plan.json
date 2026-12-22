@@ -4,5 +4,5 @@
     "image": "nightshift-pytest:local", "baseline_trials": 12,
     "max_candidate_trials": 5000, "draft_pr": null
   }],
-  "limits": {"max_hours": 0.17, "max_tirion_calls": 2, "per_case_timeout_min": 12}
+  "limits": {"max_hours": 0.5, "max_tirion_calls": 2, "per_case_timeout_min": 30}
 }

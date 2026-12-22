@@ -2,7 +2,7 @@
 
 Use Node 22.18+ (`npm ci` in `crew`), the project Python 3.11+ virtual environment, Docker Desktop with `nightshift-pytest:local`, and an authenticated `tirion` on PATH. Keep source repositories separate from run and job directories. The engineer requires [OS confinement](engineer-sandbox.md). Never run two drivers against one night.
 
-From the checkout root on macOS, `scripts/night.sh night-plan.json` starts the 0.17-hour smoke under `caffeinate -dimsu`. It prints the run ID and resume command. `scripts/night.sh night-plan.example.json` allows 6.1 hours. Check the actual timestamps, heartbeat and trial counts before claiming six hours: a time limit is not evidence of elapsed work. The wrapper captures stdout and stderr in `runs/<id>/stdout.log`.
+From the checkout root on macOS, `scripts/night.sh night-plan.json` starts the smoke plan under `caffeinate -dimsu` and prints the run ID and resume command. The plan stops 30 minutes after it first started, including downtime. `scripts/night.sh night-plan.example.json` allows 6.1 hours. Check the actual timestamps, heartbeat and trial counts before claiming six hours: a time limit is not evidence of elapsed work. The wrapper captures stdout and stderr in `runs/<id>/stdout.log`.
 
 For direct use, from `crew/`:
 

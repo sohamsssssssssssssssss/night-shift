@@ -112,7 +112,9 @@ export function activities(driver: Driver, item: NightCase, row: Progress, servi
     result.child.stdin!.end(JSON.stringify(request));
     const response = JSON.parse((await result).stdout);
     if (!response.ok || Date.now() >= deadline) {
-      const reason = response.reason ?? 'deadline';
+      const end = Date.parse(state.start) + Math.floor(state.plan.limits.max_hours * 3600000);
+      const timeout = deadline < end ? 'per_case_timeout_min' : 'max_hours reached';
+      const reason = response.reason === 'max_hours reached' ? timeout : response.reason ?? timeout;
       emit('ENVELOPE_BLOCK', { action, reason });
       throw new EnvelopeRefusal(reason, response.validation);
     }
