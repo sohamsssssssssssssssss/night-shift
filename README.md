@@ -31,7 +31,9 @@ npm --prefix crew ci --ignore-scripts
 
 ### Build the demo image
 
-For real trials, start Docker Desktop or OrbStack and have the Tirion CLI on `PATH`, signed in to ChatGPT. The [smoke plan](night-plan.json) runs one sample test and opens no PR. In terminal A:
+For real trials, start Docker Desktop and have the Tirion CLI on `PATH`, signed in to ChatGPT. Real trials look for Docker in the system path or the Docker Desktop app, so a Mac with only OrbStack may not find it. The simulated variant below needs neither.
+
+The [smoke plan](night-plan.json) runs one sample test and opens no PR. In terminal A:
 
 ```sh
 tirion auth status
@@ -67,7 +69,7 @@ Resume promptly in B with the command printed by A (equivalent below). Don't sta
 npm --prefix crew run night -- --resume "$run"
 ```
 
-The smoke plan stops 30 minutes after it first started, including downtime. You needn't wait that long. To watch progress, run the ID and `tail` commands again in a separate terminal. After a new `candidate.complete`, press Ctrl-C once in the resumed terminal and let it stop cleanly. In B, check the evidence:
+The smoke plan stops at most 30 minutes after it first started, including downtime, or earlier if it reaches 5,000 candidate trials. You needn't wait that long. To watch progress, run the ID and `tail` commands again in a separate terminal. After a new `candidate.complete`, press Ctrl-C once in the resumed terminal and let it stop cleanly. In B, check the evidence:
 
 ```sh
 grep -E 'crash\.detected|run\.resumed|candidate\.complete' "$run/events.jsonl"
@@ -132,7 +134,7 @@ The [validator](src/nightshift/validator.py) rejects ten classes of changes with
 5. Added rerun markers (including string markers) or recognizable retry loops.
 6. Added broad exception handling in tests.
 7. A lower reachable assertion count in a test, including after an early exit or inside a constant-false branch.
-8. Added apparently always-true assertions, including `x or True` and self-equality.
+8. Replacing an existing assertion with a recognizable always-true one, including `x or True` and self-equality. Adding an always-true assertion alongside the original checks is allowed.
 9. Looser or unverifiable changes to recognized numeric tolerances.
 10. Added or changed `conftest.py` pytest hooks and collection-ignore assignments.
 
@@ -152,7 +154,7 @@ Click was intermittently failing upstream, but failed deterministically in our r
 
 ## Run it
 
-Use a normal macOS terminal, Node.js 22.18+, Python 3.12 (the package supports 3.11+), Docker Desktop or OrbStack, and a signed-in Tirion CLI on `PATH`. Sign in to `gh` only if you want to publish drafts.
+Use a normal macOS terminal, Node.js 22.18+, Python 3.12 (the package supports 3.11+), Docker Desktop, and a signed-in Tirion CLI on `PATH`. Sign in to `gh` only if you want to publish drafts.
 
 From the checkout root:
 
@@ -177,7 +179,11 @@ npm --prefix crew run night -- --resume "$run"
 PYTHONPATH=src .venv/bin/python -m nightshift.judge "$run" --upstream-root ~/ns-work/upstream --n 300 --executor docker
 # Re-render the report from saved evidence:
 PYTHONPATH=src .venv/bin/python -m nightshift.report "$run"
-# Run the deliberately planted REJECTED demo separately:
+```
+
+To run the deliberately planted `REJECTED` demo separately, first change `repo_path` in [night-plan-rejected.json](night-plan-rejected.json) to your own Click checkout and build the [Click image](targets/README.md#local-setup-and-draft-publication).
+
+```sh
 scripts/night.sh night-plan-rejected.json
 ```
 
@@ -204,7 +210,7 @@ PYTHONPATH=src .venv/bin/python -m nightshift.discover scan /path/to/checkout --
 
 ## Results
 
-The [final unattended Docker run](runs/20261221-213815/morning-report.html) ran on **22 Dec from 03:08:16 to 09:38:16 IST (6h 30m 00s)** and stopped at `max_hours`. The [event log](runs/20261221-213815/events.jsonl) records **391 heartbeats**, with a longest interval of **60.0 s** and no gaps, **4 Tirion calls**, and **2,068 verification rounds**. The [summary](runs/20261221-213815/summary.json) records **42,103 candidate trials on the final patches, 0 failures, and 0 errors**. Another **598 passing trials** were on the first AnyIO patch before its Sonar revision.
+The [final unattended Docker run](runs/20261221-213815/morning-report.html) ran on **22 Dec from 03:08:16 to 09:38:16 IST (6h 30m 00s)** and stopped at `max_hours`. The [event log](runs/20261221-213815/events.jsonl) records **391 heartbeats** (longest interval **60.0 s**, no gaps) and **4 Tirion calls**. **2,068 verification rounds started and 2,067 completed before the time limit**. The [summary](runs/20261221-213815/summary.json) records **42,103 candidate trials on the final patches, 0 failures, and 0 errors**. Another **598 passing trials** were on the first AnyIO patch before its Sonar revision.
 
 | Case | Baseline fails | Final candidate trials | 95% upper bound | Patch (ours / maintainer) | Overnight verdict | Overnight gate | Draft PR |
 | --- | ---: | ---: | ---: | --- | --- | --- | --- |
@@ -212,7 +218,11 @@ The [final unattended Docker run](runs/20261221-213815/morning-report.html) ran 
 | AnyIO `test_run_sync_from_thread_pooling` | 3/400 | 14,378 | 0.02% | +11/-5 / +9/-1 | VERIFIED | OK | [anyio#4](https://github.com/sohamsssssssssssssssss/anyio/pull/4) |
 | Trio `test_the_trio_scheduler_is_not_deterministic` | 5/150 | 13,869 | 0.02% | +7/-2 / +1/-1 | VERIFIED | OK | [trio#2](https://github.com/sohamsssssssssssssssss/trio/pull/2) |
 
-**Unattended Sonar revision (IST):**
+AnyIO's **3/400** baseline was measured for the revised patch. The original baseline was **2/400**.
+
+The final recommendations are click#2, anyio#4, and trio#2. Older drafts, including the superseded anyio#3, are still open.
+
+**Unattended Sonar revision (IST):** Times show when Night Shift read the gate.
 
 - **03:21:11:** [anyio#3](https://github.com/sohamsssssssssssssssss/anyio/pull/3) received gate `ERROR` for two `python:S9000` issues at lines 101 and 220.
 - Tirion made one revision in **12 s**. Night Shift ran a new baseline and **598 candidate trials** before opening the replacement draft.
@@ -224,7 +234,7 @@ The [final unattended Docker run](runs/20261221-213815/morning-report.html) ran 
 
 **Earlier run.** [Run `20261220-115814`](runs/20261220-115814/morning-report.html) completed **36,806 trials with 0 failures**, but the Sonar gate was `UNAVAILABLE` overnight because the app lacked fork access. A later refresh showed **2 VERIFIED and 1 NEEDS_HUMAN**. The laptop slept for about **30 minutes** and was awake for about **5h 45m**; the earlier patches were larger. Those limitations are why we reran.
 
-- **Safety demo:** The [planted Click patch](runs/20261220-195502/morning-report.html) added `@pytest.mark.flaky(reruns=2)` and `pytest.skip`. The validator returned `REJECTED` (`SKIP_OR_XFAIL_ADDED`, `RERUN_ADDED`) in about **42 seconds**, with **0 candidate trials**, **0 Tirion calls**, and **no PR**. The report labels the patch as planted.
+- **Safety demo:** The [planted Click patch](runs/20261220-195502/morning-report.html) added `@pytest.mark.flaky(reruns=2)` and `pytest.skip`. The validator returned `REJECTED` (`SKIP_OR_XFAIL_ADDED`, `RERUN_ADDED`) in about **42 seconds**, with **0 candidate trials**, **0 Tirion calls**, and **no PR**. The report labels the patch as planted. Its headline, “before any trial ran,” refers to trials of the patch; **50 baseline trials** had already run.
 - **Pull-the-plug drill:** On real AnyIO, `kill -9` at **3,079 candidate trials** produced `crash.detected` and `run.resumed`. The first verdict after resume still counted exactly **3,079**. The final count was **4,471 trials with 0 failures**. Ledger rows equaled distinct keys: **150/150** baseline and **4,471/4,471** candidate. See the [event log](runs/20261220-101711/events.jsonl), [summary](runs/20261220-101711/summary.json), and [procedure](scripts/pull-the-plug.md).
 - **Six-hour rehearsal:** The demo case ran in real Docker for **95,607 trials**, with **0 failures** and **375 consecutive one-minute heartbeats over 6h 15m**, and stopped cleanly at `max_hours`. See the [summary](runs/20261219-181813/summary.json) and [event log](runs/20261219-181813/events.jsonl).
 
@@ -250,7 +260,7 @@ We mined local history in filelock, uvicorn, apscheduler, urllib3, and flask for
 - **Click:** Our fix matches the maintainer's apart from argument order. The engineer was not given the maintainer fix, but we cannot rule out that the model saw the upstream code in training.
 - **AnyIO:** The Sonar revision edited two unrelated existing tests in the same file to satisfy the gate, widening the diff.
 - **Scope and time:** Only three hand-picked targets ran. Most of the run was repeat trials; Tirion worked about 90 seconds in total.
-- **Refusal handling.** Validator refusals for both planted and real engineer patches are reported as `REJECTED`; other envelope refusals remain `NEEDS_HUMAN`. Both block trials and PRs.
+- **Refusal handling.** Validator refusals are reported as `REJECTED`. Other refusals before a verdict become `NEEDS_HUMAN`. If publication fails after a patch is verified, the verdict stays `VERIFIED` and Night Shift records the failure.
 
 ## Honest history
 
@@ -260,7 +270,7 @@ PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](htt
 
 - Drill draft PR anyio#1 was merged by hand on the fork by mistake; the base was reset to the parent commit. Night runs never merge.
 - Draft PRs initially targeted non-default fork branches, which Free-plan SonarQube Cloud does not analyze. The fork default branches were reset to the pinned parent SHAs, then used as the draft targets.
-- The SonarQube Cloud GitHub App initially had access only to Night Shift, so the fork drafts received no check during the real run and the recorded gate was `UNAVAILABLE`. We granted the app access to the Click, AnyIO, and Trio forks and closed and reopened the drafts to trigger analysis. The reports re-read the live gate.
+- The SonarQube Cloud GitHub App initially had access only to Night Shift, so the fork drafts received no check during the real run and the recorded gate was `UNAVAILABLE`. We granted the app access to the Click, AnyIO, and Trio forks and closed and reopened the drafts to trigger analysis. Reports re-read the live gate only when the recorded status is missing or `UNAVAILABLE`.
 - Python 3.14 from python.org lacked CA certificates. Sonar lookups failed until `Install Certificates` ran.
 - The log scrubber over-redacted public test names. The report now restores them from the private checkpoint while still masking credentials.
 - When the main model hit its limit, we tried the weaker free Nemotron model once. Its work was abandoned and redone on GPT-6.2 Sol.
@@ -271,7 +281,7 @@ PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](htt
 - Headless Tirion had no default model at first, so early runs failed to start. The engineer model is now pinned (PR [#20](https://github.com/sohamsssssssssssssssss/night-shift/pull/20)).
 - A Tirion PR for report polish ([#26](https://github.com/sohamsssssssssssssssss/night-shift/pull/26)) silently dropped the rule that turns a failed live Sonar gate into `NEEDS_HUMAN`. Review caught it before the evidence was regenerated, and the rule was restored with a test. Lesson: report- and verdict-adjacent diffs always get a human review.
 
-`runs/` holds generated evidence (logs, reports) and is excluded from Sonar analysis; source code is fully analyzed.
+`runs/` holds generated evidence (logs, reports) and is excluded from Sonar analysis; source code is analyzed.
 
 ## AI tools used
 
