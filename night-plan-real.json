@@ -18,7 +18,7 @@
       "repo_path": "/Users/soham/ns-work/plan/anyio-worker-thread-pooling",
       "test_id": "tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling",
       "image": "ns-anyio-5169f1d1d381",
-      "baseline_trials": 150,
+      "baseline_trials": 400,
       "max_candidate_trials": 60000,
       "draft_pr": {
         "fork_owner": "sohamsssssssssssssssss",

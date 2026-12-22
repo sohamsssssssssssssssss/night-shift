@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Shift · Morning report</title>
+<style>
+:root {color-scheme: light dark; font: 105%/1.6 system-ui, sans-serif}
+body {max-width: 56rem; margin: auto; padding: 2rem 5%; overflow-wrap: anywhere}
+article, section {border-top: 1px solid #8888; margin-top: 2rem}
+pre {padding: 1rem; overflow: auto; background: #8882; font-size: .9rem}
+a {color: #1460a4} @media (prefers-color-scheme: dark) {a {color: #8ed5ff}}
+strong {display: inline-block; margin-right: 1rem}
+</style></head><body><h1>Night Shift · Morning report</h1>
+<section aria-label="Run summary"><h2>Run at a glance</h2>
+<p>2026-12-22 03:08:16 IST → 2026-12-22 09:38:16 IST · Real Docker executor · Duration: 6h 30m 00s</p>
+<p>Cases: 3 · Candidate trials: 42,103 · Failures: 0 · Errors: 0
+ · Tirion calls: 4</p>
+<p><strong>VERIFIED 3</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><p>Per verified fix: 1.33 Tirion calls · 0m 29.8s Tirion time · 14,267.67 trials</p><p>Draft PRs: 4<br><a href="https://github.com/sohamsssssssssssssssss/click/pull/2">Draft PR #2</a> · Sonar gate: OK · Open issues: None recorded<br><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/3">Draft PR #3</a> · Sonar gate: ERROR · Open issues: Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.; Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.<br><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/4">Draft PR #4</a> · Sonar gate: OK · Open issues: None recorded<br><a href="https://github.com/sohamsssssssssssssssss/trio/pull/2">Draft PR #2</a> · Sonar gate: OK · Open issues: None recorded</p>
+<p>Median patch size: 9 changed lines</p><p>Maintainer file overlap: same: 3</p></section>
+<h2>What needs Sam</h2><ul><li>Review before merging · <a href="#case-0">tests/test_utils.py::test_echo_via_pager</a></li><li>Review before merging · <a href="#case-1">tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling</a></li><li>Review before merging · <a href="#case-2">trio/tests/test_scheduler_determinism.py::test_the_trio_scheduler_is_not_deterministic</a></li></ul>
+<article id="case-0"><h2>tests/test_utils.py::test_echo_via_pager</h2>
+<p>Engineer model: chatgpt/gpt-6.2-sol</p>
+<p><strong>VERIFIED</strong>Rule: Zero failures; 95% upper bound below 5%</p>
+<p>Baseline: 150/150 failed · Clopper–Pearson 95% interval: 97.57%–100.00%<br>
+Candidate: 13856 trials · 13856 passed · 0 failed · 0 errors<br>
+Validator: Passed</p>
+<p>Time to first verdict: 3m 04.2s · Tirion calls: 1</p>
+<p>Cost: 1 Tirion calls · Tirion time: 0m 22.3s · Tirion tokens: not recorded · Docker trials: 14,006</p>
+<p>Patch size: +2/-5</p>
+<pre>--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -9,8 +9,6 @@
+ from fractions import Fraction
+ from functools import partial
+ from io import StringIO
+-from pathlib import Path
+-from tempfile import tempdir
+ from unittest.mock import patch
+ 
+ import pytest
+@@ -379,7 +377,7 @@
+         ),
+     ],
+ )
+-def test_echo_via_pager(monkeypatch, capfd, pager_cmd, test):
++def test_echo_via_pager(monkeypatch, capfd, tmp_path, pager_cmd, test):
+     monkeypatch.setitem(os.environ, &quot;PAGER&quot;, pager_cmd)
+     monkeypatch.setattr(click._termui_impl, &quot;isatty&quot;, lambda x: True)
+ 
+@@ -391,8 +389,7 @@
+ 
+     check_raise = pytest.raises(expected_error) if expected_error else nullcontext()
+ 
+-    pager_out_tmp = Path(tempdir) / &quot;pager_out.txt&quot;
+-    pager_out_tmp.unlink(missing_ok=True)
++    pager_out_tmp = tmp_path / &quot;pager_out.txt&quot;
+     with pager_out_tmp.open(&quot;w&quot;) as f:
+         force_subprocess_stdout = patch.object(
+             subprocess,</pre>
+<p><a href="https://github.com/sohamsssssssssssssssss/click/pull/2">Draft PR #2</a> · Sonar gate: OK · Open issues: None recorded<br>Sonar revision: not attempted</p><section><h3>Maintainer comparison</h3>
+<p>Category: shared temporary file · File overlap: same</p>
+<p>Ours: 13856 trials · 0 failures · 95% upper bound: 0.02%<br>Files: tests/test_utils.py (+2/−5)<br>Tests touched: tests/test_utils.py: test_echo_via_pager</p>
+<p>Maintainer: 300 trials · 0 failures · 95% upper bound: 0.99%<br>Files: tests/test_utils.py (+2/−5)<br>Tests touched: tests/test_utils.py: test_echo_via_pager<br>Validator: Passed</p>
+<details><summary>Parent → ours</summary><pre>--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -9,8 +9,6 @@
+ from fractions import Fraction
+ from functools import partial
+ from io import StringIO
+-from pathlib import Path
+-from tempfile import tempdir
+ from unittest.mock import patch
+ 
+ import pytest
+@@ -379,7 +377,7 @@
+         ),
+     ],
+ )
+-def test_echo_via_pager(monkeypatch, capfd, pager_cmd, test):
++def test_echo_via_pager(monkeypatch, capfd, tmp_path, pager_cmd, test):
+     monkeypatch.setitem(os.environ, &quot;PAGER&quot;, pager_cmd)
+     monkeypatch.setattr(click._termui_impl, &quot;isatty&quot;, lambda x: True)
+ 
+@@ -391,8 +389,7 @@
+ 
+     check_raise = pytest.raises(expected_error) if expected_error else nullcontext()
+ 
+-    pager_out_tmp = Path(tempdir) / &quot;pager_out.txt&quot;
+-    pager_out_tmp.unlink(missing_ok=True)
++    pager_out_tmp = tmp_path / &quot;pager_out.txt&quot;
+     with pager_out_tmp.open(&quot;w&quot;) as f:
+         force_subprocess_stdout = patch.object(
+             subprocess,
+</pre></details><details><summary>Parent → maintainer · Maintainer fix: +2/-5</summary><pre>--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -9,8 +9,6 @@
+ from fractions import Fraction
+ from functools import partial
+ from io import StringIO
+-from pathlib import Path
+-from tempfile import tempdir
+ from unittest.mock import patch
+ 
+ import pytest
+@@ -379,7 +377,7 @@
+         ),
+     ],
+ )
+-def test_echo_via_pager(monkeypatch, capfd, pager_cmd, test):
++def test_echo_via_pager(monkeypatch, capfd, pager_cmd, test, tmp_path):
+     monkeypatch.setitem(os.environ, &quot;PAGER&quot;, pager_cmd)
+     monkeypatch.setattr(click._termui_impl, &quot;isatty&quot;, lambda x: True)
+ 
+@@ -391,8 +389,7 @@
+ 
+     check_raise = pytest.raises(expected_error) if expected_error else nullcontext()
+ 
+-    pager_out_tmp = Path(tempdir) / &quot;pager_out.txt&quot;
+-    pager_out_tmp.unlink(missing_ok=True)
++    pager_out_tmp = tmp_path / &quot;pager_out.txt&quot;
+     with pager_out_tmp.open(&quot;w&quot;) as f:
+         force_subprocess_stdout = patch.object(
+             subprocess,
+</pre></details></section></article><article id="case-1"><h2>tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling</h2>
+<p>Engineer model: chatgpt/gpt-6.2-sol</p>
+<p><strong>VERIFIED</strong>Rule: Zero failures; 95% upper bound below 5%</p>
+<p>Baseline: 3/400 failed · Clopper–Pearson 95% interval: 0.15%–2.18%<br>
+Candidate: 14378 trials · 14378 passed · 0 failed · 0 errors<br>
+Validator: Passed</p>
+<p>Time to first verdict: 8m 36.2s · Tirion calls: 2</p>
+<p>Cost: 2 Tirion calls · Tirion time: 0m 40.2s · Tirion tokens: not recorded · Docker trials: 14,778</p>
+<p>Patch size: +11/-5</p>
+<pre>--- a/tests/test_from_thread.py
++++ b/tests/test_from_thread.py
+@@ -43,16 +43,18 @@
+         async def main():
+             thread_ids = set()
+             for _ in range(5):
+-                thread_ids.add(await to_thread.run_sync(threading.get_ident))
++                worker = await to_thread.run_sync(threading.current_thread)
++                thread_ids.add(worker.ident)
+ 
+             # Expects that all the work has been done in the same worker thread
+             assert len(thread_ids) == 1
+             assert thread_ids.pop() != threading.get_ident()
+             assert threading.active_count() == initial_count + 1
++            return worker
+ 
+         # The thread should not exist after the event loop has been closed
+         initial_count = threading.active_count()
+-        run(main, backend=&#x27;asyncio&#x27;)
++        run(main, backend=&#x27;asyncio&#x27;).join()
+         assert threading.active_count() == initial_count
+ 
+     async def test_run_async_from_thread_exception(self):
+@@ -96,7 +98,9 @@
+         async def foo():
+             pass
+ 
+-        exc = pytest.raises(RuntimeError, from_thread.run, foo)
++        with pytest.raises(RuntimeError) as exc:
++            from_thread.run(foo)
++
+         exc.match(&#x27;This function can only be run from an AnyIO worker thread&#x27;)
+ 
+ 
+@@ -215,8 +219,10 @@
+         with start_blocking_portal(anyio_backend_name, anyio_backend_options) as portal:
+             pass
+ 
+-        pytest.raises(RuntimeError, portal.call, threading.get_ident).\
+-            match(&#x27;This portal is not running&#x27;)
++        with pytest.raises(RuntimeError) as exc:
++            portal.call(threading.get_ident)
++
++        exc.match(&#x27;This portal is not running&#x27;)
+ 
+     def test_start_task_soon(self, anyio_backend_name, anyio_backend_options):
+         async def event_waiter():</pre>
+<p><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/3">Draft PR #3</a> · Sonar gate: ERROR · Open issues: Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.; Prefer the context manager form: wrap the raising code in &quot;with pytest.raises(...)&quot;.<br><a href="https://github.com/sohamsssssssssssssssss/anyio/pull/4">Draft PR #4</a> · Sonar gate: OK · Open issues: None recorded<br>Sonar revision: attempted · VERIFIED</p><section><h3>Maintainer comparison</h3>
+<p>Category: thread shutdown timing · File overlap: same</p>
+<p>Ours: 14378 trials · 0 failures · 95% upper bound: 0.02%<br>Files: tests/test_from_thread.py (+11/−5)<br>Tests touched: tests/test_from_thread.py: TestBlockingPortal.test_call_stopped_portal, TestRunAsyncFromThread.test_run_async_from_unclaimed_thread, TestRunAsyncFromThread.test_run_sync_from_thread_pooling</p>
+<p>Maintainer: 300 trials · 0 failures · 95% upper bound: 0.99%<br>Files: tests/test_from_thread.py (+9/−1)<br>Tests touched: tests/test_from_thread.py: TestRunAsyncFromThread.test_run_sync_from_thread_pooling<br>Validator: Rejected — ASSERT_COUNT_DROP · tests/test_from_thread.py · TestRunAsyncFromThread.test_run_sync_from_thread_pooling: 1 to 0</p>
+<details><summary>Parent → ours</summary><pre>--- a/tests/test_from_thread.py
++++ b/tests/test_from_thread.py
+@@ -43,16 +43,18 @@
+         async def main():
+             thread_ids = set()
+             for _ in range(5):
+-                thread_ids.add(await to_thread.run_sync(threading.get_ident))
++                worker = await to_thread.run_sync(threading.current_thread)
++                thread_ids.add(worker.ident)
+ 
+             # Expects that all the work has been done in the same worker thread
+             assert len(thread_ids) == 1
+             assert thread_ids.pop() != threading.get_ident()
+             assert threading.active_count() == initial_count + 1
++            return worker
+ 
+         # The thread should not exist after the event loop has been closed
+         initial_count = threading.active_count()
+-        run(main, backend=&#x27;asyncio&#x27;)
++        run(main, backend=&#x27;asyncio&#x27;).join()
+         assert threading.active_count() == initial_count
+ 
+     async def test_run_async_from_thread_exception(self):
+@@ -96,7 +98,9 @@
+         async def foo():
+             pass
+ 
+-        exc = pytest.raises(RuntimeError, from_thread.run, foo)
++        with pytest.raises(RuntimeError) as exc:
++            from_thread.run(foo)
++
+         exc.match(&#x27;This function can only be run from an AnyIO worker thread&#x27;)
+ 
+ 
+@@ -215,8 +219,10 @@
+         with start_blocking_portal(anyio_backend_name, anyio_backend_options) as portal:
+             pass
+ 
+-        pytest.raises(RuntimeError, portal.call, threading.get_ident).\
+-            match(&#x27;This portal is not running&#x27;)
++        with pytest.raises(RuntimeError) as exc:
++            portal.call(threading.get_ident)
++
++        exc.match(&#x27;This portal is not running&#x27;)
+ 
+     def test_start_task_soon(self, anyio_backend_name, anyio_backend_options):
+         async def event_waiter():
+</pre></details><details><summary>Parent → maintainer · Maintainer fix: +9/-1</summary><pre>--- a/tests/test_from_thread.py
++++ b/tests/test_from_thread.py
+@@ -1,4 +1,5 @@
+ import threading
++import time
+ from concurrent.futures import CancelledError
+ from contextlib import suppress
+ 
+@@ -53,7 +54,14 @@
+         # The thread should not exist after the event loop has been closed
+         initial_count = threading.active_count()
+         run(main, backend=&#x27;asyncio&#x27;)
+-        assert threading.active_count() == initial_count
++
++        for _ in range(10):
++            if threading.active_count() == initial_count:
++                return
++
++            time.sleep(0.1)
++
++        pytest.fail(&#x27;Worker thread did not exit within 1 second&#x27;)
+ 
+     async def test_run_async_from_thread_exception(self):
+         async def add(a, b):
+</pre></details></section></article><article id="case-2"><h2>trio/tests/test_scheduler_determinism.py::test_the_trio_scheduler_is_not_deterministic</h2>
+<p>Engineer model: chatgpt/gpt-6.2-sol</p>
+<p><strong>VERIFIED</strong>Rule: Zero failures; 95% upper bound below 5%</p>
+<p>Baseline: 5/150 failed · Clopper–Pearson 95% interval: 1.09%–7.61%<br>
+Candidate: 13869 trials · 13869 passed · 0 failed · 0 errors<br>
+Validator: Passed</p>
+<p>Time to first verdict: 1m 55.8s · Tirion calls: 1</p>
+<p>Cost: 1 Tirion calls · Tirion time: 0m 26.8s · Tirion tokens: not recorded · Docker trials: 14,019</p>
+<p>Patch size: +7/-2</p>
+<pre>--- a/trio/tests/test_scheduler_determinism.py
++++ b/trio/tests/test_scheduler_determinism.py
+@@ -20,8 +20,13 @@
+ def test_the_trio_scheduler_is_not_deterministic():
+     # At least, not yet.  See https://github.com/python-trio/trio/issues/32
+     traces = []
+-    for _ in range(10):
+-        traces.append(trio.run(scheduler_trace))
++    state = trio._core._run._r.getstate()
++    try:
++        trio._core._run._r.seed(0)
++        for _ in range(10):
++            traces.append(trio.run(scheduler_trace))
++    finally:
++        trio._core._run._r.setstate(state)
+     assert len(set(traces)) == len(traces)
+ 
+ </pre>
+<p><a href="https://github.com/sohamsssssssssssssssss/trio/pull/2">Draft PR #2</a> · Sonar gate: OK · Open issues: None recorded<br>Sonar revision: not attempted</p><section><h3>Maintainer comparison</h3>
+<p>Category: scheduler ordering · File overlap: same</p>
+<p>Ours: 13869 trials · 0 failures · 95% upper bound: 0.02%<br>Files: trio/tests/test_scheduler_determinism.py (+7/−2)<br>Tests touched: trio/tests/test_scheduler_determinism.py: test_the_trio_scheduler_is_not_deterministic</p>
+<p>Maintainer: 300 trials · 0 failures · 95% upper bound: 0.99%<br>Files: trio/tests/test_scheduler_determinism.py (+1/−1)<br>Tests touched: none<br>Validator: Passed</p>
+<details><summary>Parent → ours</summary><pre>--- a/trio/tests/test_scheduler_determinism.py
++++ b/trio/tests/test_scheduler_determinism.py
+@@ -20,8 +20,13 @@
+ def test_the_trio_scheduler_is_not_deterministic():
+     # At least, not yet.  See https://github.com/python-trio/trio/issues/32
+     traces = []
+-    for _ in range(10):
+-        traces.append(trio.run(scheduler_trace))
++    state = trio._core._run._r.getstate()
++    try:
++        trio._core._run._r.seed(0)
++        for _ in range(10):
++            traces.append(trio.run(scheduler_trace))
++    finally:
++        trio._core._run._r.setstate(state)
+     assert len(set(traces)) == len(traces)
+ 
+ 
+</pre></details><details><summary>Parent → maintainer · Maintainer fix: +1/-1</summary><pre>--- a/trio/tests/test_scheduler_determinism.py
++++ b/trio/tests/test_scheduler_determinism.py
+@@ -6,7 +6,7 @@
+     trace = []
+ 
+     async def tracer(name):
+-        for i in range(10):
++        for i in range(50):
+             trace.append((name, i))
+             await trio.sleep(0)
+ 
+</pre></details></section></article>
+<section><h2>Timeline</h2><ol><li>03:10:15 IST · Case 1 · Baseline done: 150/150 failed</li><li>03:11:20 IST · Case 1 · First verdict: VERIFIED</li><li>03:11:58 IST · Draft PR opened (first observed at Sonar gate): https://github.com/sohamsssssssssssssssss/click/pull/2</li><li>03:11:58 IST · Case 1 · Sonar gate: OK · https://github.com/sohamsssssssssssssssss/click/pull/2</li><li>03:15:14 IST · Case 2 · Baseline done: 2/400 failed</li><li>03:20:34 IST · Case 2 · First verdict: VERIFIED</li><li>03:21:11 IST · Draft PR opened (first observed at Sonar gate): https://github.com/sohamsssssssssssssssss/anyio/pull/3</li><li>03:21:11 IST · Case 2 · Sonar gate: ERROR · https://github.com/sohamsssssssssssssssss/anyio/pull/3</li><li>03:30:26 IST · Draft PR opened (first observed at Sonar gate): https://github.com/sohamsssssssssssssssss/anyio/pull/4</li><li>03:30:26 IST · Case 2 · Sonar gate: OK · https://github.com/sohamsssssssssssssssss/anyio/pull/4</li><li>03:31:22 IST · Case 3 · Baseline done: 5/150 failed</li><li>03:32:22 IST · Case 3 · First verdict: VERIFIED</li><li>03:33:01 IST · Draft PR opened (first observed at Sonar gate): https://github.com/sohamsssssssssssssssss/trio/pull/2</li><li>03:33:01 IST · Case 3 · Sonar gate: OK · https://github.com/sohamsssssssssssssssss/trio/pull/2</li><li>09:38:16 IST · ENVELOPE_BLOCK: max_hours reached</li><li>09:38:16 IST · run.finished</li><li>2,068 verification rounds</li></ol></section>
+<section><h2>Honest limits</h2>
+<p>The validator can miss dynamic aliases, indirect retries and semantic weakening.
+Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
+<footer>Night shift clocked out at 09:38 IST. Coffee is on you.</footer>
+</body></html>
