@@ -45,7 +45,8 @@ function fixture(t: TestContext, calls = 1, id = 'good', model?: { provider_prof
     }
     assert.fail(`Missing ${pattern}: ${existsSync(file) && events()}`);
   }
-  return { plan, run, job, start, events, summary, waitFor };
+  const checkpoint = join(root, 'state/night', runId, 'checkpoint.json');
+  return { plan, run, job, file, checkpoint, start, events, summary, waitFor };
 }
 
 function attempts(job: string) {
@@ -83,6 +84,53 @@ test('SIGKILL mid-case reclaims the Omega run, preserves trials and tightens the
   assert.match(readFileSync(join(f.run, 'morning-report.html'), 'utf8'), /Simulated executor/);
 });
 
+for (const scenario of ['torn tail', 'missing newline', 'empty log', 'missing log', 'expired timers']) {
+  test(`SIGKILL recovery: ${scenario}`, async t => {
+    const f = fixture(t);
+    const { child, exit } = f.start();
+    await f.waitFor(/step\.started.*"step":"candidate"/);
+    child.kill('SIGKILL');
+    assert.equal((await exit)[1], 'SIGKILL');
+    const before = attempts(f.job);
+    const prefix = f.events();
+    const saved = JSON.parse(readFileSync(f.checkpoint, 'utf8'));
+    assert.equal(saved.calls, 1);
+    if (scenario === 'expired timers') {
+      saved.cases[0].deadline = saved.cases[0].sonar_until = Date.now() - 60_000;
+      saved.start = new Date(Date.now() - 30_000).toISOString();
+      writeFileSync(f.checkpoint, JSON.stringify(saved));
+    } else if (scenario === 'torn tail') {
+      writeFileSync(f.file, prefix + '{"event":"part');
+    } else if (scenario === 'missing newline') {
+      writeFileSync(f.file, prefix.trimEnd());
+    } else if (scenario === 'empty log') {
+      writeFileSync(f.file, '');
+    } else {
+      rmSync(f.file);
+    }
+    assert.equal((await f.start(true).exit)[0], 0);
+    const events = f.events();
+    if (scenario !== 'empty log' && scenario !== 'missing log') {
+      assert.ok(events.startsWith(prefix));
+      assert.match(events.slice(prefix.length), /crash\.detected.*run\.resumed/s);
+    }
+    assert.match(events, /run\.resumed.*candidate\.complete/s);
+    assert.doesNotMatch(events, /case\.failed|ENVELOPE_BLOCK/);
+    const summary = f.summary();
+    assert.equal(summary.calls, 1);
+    assert.ok(!summary.cases[0].blocked);
+    assert.equal(summary.cases[0].candidate.passed, 62);
+    if (scenario === 'expired timers') {
+      assert.equal(summary.start, saved.start);
+      assert.equal(summary.cases[0].sonar_until, Date.parse(saved.start) + 72_000);
+    }
+    const rows = attempts(f.job);
+    assert.deepEqual(rows.slice(0, before.length), before);
+    assert.equal(rows.length, 64);
+    assert.equal(new Set(rows.map(row => row.idempotency_key)).size, rows.length);
+  });
+}
+
 test('passes the plan model to Tirion and shows it in the morning report', async t => {
   const model = { provider_profile: 'chatgpt:work', base_model: 'team/gpt-6.2-sol' };
   const f = fixture(t, 1, 'good', model);
@@ -113,6 +161,12 @@ test('records only numeric fields in engineer usage', async t => {
   const usage = f.events().trim().split('\n').map(line => JSON.parse(line))
     .filter(row => row.event === 'engineer.usage');
   assert.deepEqual(usage.map(row => row.data), [{ tokens: { total_tokens: 12 } }]);
+});
+
+test('the smoke plan allows 30 minutes for the night and its case', () => {
+  const { limits } = checkPlan(JSON.parse(readFileSync('../night-plan.json', 'utf8')));
+  assert.equal(limits.max_hours, 0.5);
+  assert.equal(limits.per_case_timeout_min, 30);
 });
 
 test('validates both night plan model fields at either level', t => {

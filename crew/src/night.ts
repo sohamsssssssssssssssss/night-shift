@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
@@ -84,6 +84,15 @@ async function loop(driver: Driver, dir: string) {
   const { state, stopping, emit, save } = driver;
   const { limits, cases } = state.plan;
   const end = Date.parse(state.start) + Math.floor(limits.max_hours * 3600000);
+  const caseDeadline = (now: number) => Math.min(end, now + Math.floor(limits.per_case_timeout_min * 60000));
+  if (args.resume) {
+    const now = Date.now();
+    for (const row of state.cases) {
+      if (row.deadline === undefined) continue;
+      row.deadline = caseDeadline(now);
+      if (row.sonar_until !== undefined) row.sonar_until = Math.min(row.deadline, now + 15 * 60_000);
+    }
+  }
   let active: Progress;
   const key = () => `${active.job}:${active.round}:${active.restart ?? 0}`;
   const worker = await openWorker(dir, id => {
@@ -97,7 +106,7 @@ async function loop(driver: Driver, dir: string) {
       active = row;
       driver.job = row.job;
       driver.step = 'dispatch';
-      row.deadline ??= Math.min(end, Date.now() + Math.floor(limits.per_case_timeout_min * 60000));
+      row.deadline ??= caseDeadline(Date.now());
       save();
       emit(row.round ? 'verification.round' : 'case.started', { round: row.round });
       try {
@@ -128,6 +137,24 @@ async function loop(driver: Driver, dir: string) {
   }
 }
 
+function interrupted(log: string) {
+  if (!existsSync(log)) return false;
+  const bytes = readFileSync(log);
+  const offset = bytes.lastIndexOf(10) + 1;
+  if (offset < bytes.length) {
+    try {
+      JSON.parse(bytes.toString('utf8', offset));
+    } catch {
+      // Only the unterminated tail can be torn. Keep the complete prefix byte-for-byte.
+      truncateSync(log, offset);
+      return true;
+    }
+    appendFileSync(log, '\n', { flush: true });
+  }
+  const last = bytes.toString('utf8').trimEnd().split('\n').at(-1);
+  return last && !['run.finished', 'run.stopped'].includes(JSON.parse(last)?.event);
+}
+
 async function run(dir: string, file: string) {
   const state = initialize(dir, file);
   const store = join(outputRoot, 'state/night', basename(dir));
@@ -147,10 +174,7 @@ async function run(dir: string, file: string) {
   const stop = () => { signal = true; save(); emit('stop.requested'); };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
-  if (args.resume && existsSync(log)) {
-    const last = readFileSync(log, 'utf8').trimEnd().split('\n').at(-1);
-    if (last && !['run.finished', 'run.stopped'].includes(JSON.parse(last).event)) emit('crash.detected');
-  }
+  if (args.resume && interrupted(log)) emit('crash.detected');
   emit(args.resume ? 'run.resumed' : 'run.started', { pid: process.pid, simulated: state.simulated });
   console.log(`Night ${basename(dir)} · node PID ${process.pid} · ${dir}`);
   let previousHeartbeat: number | undefined;

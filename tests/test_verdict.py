@@ -1,4 +1,6 @@
+import json
 import math
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +19,24 @@ def test_validation_precedes_reproduction() -> None:
     invalid = Verdict(False, (Reason("TEST_REMOVED", "a", ""), Reason("NON_TEST_FILE", "b", "")))
     assert decide(invalid, CLEAN, CLEAN) == Outcome(Decision.REJECTED, ("TEST_REMOVED", "NON_TEST_FILE"))
     assert decide(OK, CLEAN, CLEAN) == Outcome(Decision.NEEDS_HUMAN, ("flake not reproduced",))
+
+
+def test_baseline_error_limit() -> None:
+    noisy = TrialSummary(0, 1, 149, 0, 150)
+    assert decide(OK, noisy, CLEAN) == Outcome(Decision.NEEDS_HUMAN, ("too many errored baseline trials",))
+    boundary = TrialSummary(8, 1, 1, 0, 10)
+    assert decide(OK, boundary, CLEAN).decision == Decision.VERIFIED
+    assert decide(OK, boundary, CLEAN, Policy(max_error_rate=0)).decision == Decision.NEEDS_HUMAN
+    for baseline in (TrialSummary(0, 0, 0, 0, 0), TrialSummary(0, 0, 10, 0, 10)):
+        assert decide(OK, baseline, CLEAN) == Outcome(Decision.NEEDS_HUMAN, ("flake not reproduced",))
+
+
+def test_recorded_baselines_have_no_errors() -> None:
+    summaries = list((Path(__file__).resolve().parents[1] / "runs").glob("*/summary.json"))
+    assert summaries
+    for path in summaries:
+        for case in json.loads(path.read_text())["cases"]:
+            assert case["baseline"]["errored"] == 0, path
 
 
 def test_error_limit_precedes_failures() -> None:

@@ -167,6 +167,12 @@ test('resume mid-poll keeps the draft, polling deadline and attempt budget', asy
   assert.equal(restored.cases[0].sonar?.status, 'OK');
 });
 
+test('an expired case refuses the step without claiming the night ended', async () => {
+  const f = fixture('expired', 1, false);
+  f.row.deadline = Date.now() - 1;
+  await assert.rejects(f.steps(f.state)[0].run(), /per_case_timeout_min/);
+});
+
 test('expired poll is unconfirmed without making a request', async () => {
   const never = async () => { assert.fail('deadline already expired'); };
   const gate = await pollGate(pr(1), [], Date.now(), never, never);
