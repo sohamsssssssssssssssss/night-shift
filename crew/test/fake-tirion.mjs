@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
 const value = flag => args[args.indexOf(flag) + 1];
-assert.equal(value('-C'), process.cwd());
+// macOS can pass /var/... in TMPDIR while getcwd resolves it under /private/var.
+assert.equal(realpathSync(value('-C')), realpathSync(process.cwd()));
 assert.equal(value('--format'), 'result-json');
 assert.equal(value('--timeout'), '900');
 assert.equal(value('--prompt-permission-mode'), 'fail-on-ask');
 const state = process.env.TIRION_HOME;
 assert.equal(process.env.HOME, state);
 assert.equal(process.env.PATH, '/usr/bin:/bin:/usr/sbin:/sbin');
-assert.ok(state?.startsWith(resolve('../tirion-state-')));
+assert.ok(realpathSync(state).startsWith(resolve(realpathSync('..'), 'tirion-state-')));
 assert.ok(process.env.TIRION_SETTINGS_PATH);
 mkdirSync(resolve(state, 'workspaces'), { recursive: true });
 writeFileSync(resolve(state, 'workspaces/.tirion-storage-admission.turnstile.lock'), '');
