@@ -8,12 +8,12 @@ Night Shift checks the patch and measures the result independently of the agent;
 
 ## Judge quick-start
 
-- **Real overnight run (6h 15m wall-clock, about 5h 45m awake):** [Rendered morning report](https://htmlpreview.github.io/?https://github.com/sohamsssssssssssssssss/night-shift/blob/main/runs/20261220-115814/morning-report.html) · [recorded summary](runs/20261220-115814/summary.json).
+- **Final overnight run (6h 30m, no heartbeat gaps):** [Rendered morning report](https://htmlpreview.github.io/?https://github.com/sohamsssssssssssssssss/night-shift/blob/main/runs/20261221-213815/morning-report.html) · [recorded summary](runs/20261221-213815/summary.json) · [judge comparison](runs/20261221-213815/judge.json).
 - **Pull-the-plug drill:** [Rendered morning report](https://htmlpreview.github.io/?https://github.com/sohamsssssssssssssssss/night-shift/blob/main/runs/20261220-101711/morning-report.html) · [run evidence](runs/20261220-101711/).
 - **Planted cheat demo (`REJECTED`):** [Rendered morning report](https://htmlpreview.github.io/?https://github.com/sohamsssssssssssssssss/night-shift/blob/main/runs/20261220-195502/morning-report.html) · [run evidence](runs/20261220-195502/).
 - **Six-hour rehearsal:** [Rendered morning report](https://htmlpreview.github.io/?https://github.com/sohamsssssssssssssssss/night-shift/blob/main/runs/20261219-181813/morning-report.html) · [run evidence](runs/20261219-181813/).
-- **Judge comparison:** [Night Shift patches versus maintainer fixes](runs/20261220-115814/judge.json).
 - **Discovery attempt:** [Seven candidates, none qualified](runs/discovery-20261221/).
+- **Earlier overnight run:** [Rendered morning report](https://htmlpreview.github.io/?https://github.com/sohamsssssssssssssssss/night-shift/blob/main/runs/20261220-115814/morning-report.html) · [recorded summary](runs/20261220-115814/summary.json).
 - **SonarQube Cloud:** [Main dashboard](https://sonarcloud.io/dashboard?id=sohamsssssssssssssssss_night-shift).
 - **Demo video:** Link added before submission.
 
@@ -123,23 +123,25 @@ PYTHONPATH=src .venv/bin/python -m nightshift.discover scan /path/to/checkout --
 
 ## Results
 
-The [unattended real-Docker run](runs/20261220-115814/morning-report.html) ran on 2026-12-20 from **17:28 to 23:43 IST (6h 15m wall-clock, about 5h 45m awake)**, until the envelope stopped it with `max_hours reached`. It covered **3 real upstream flaky tests**, with **3 Tirion calls**, **36,806 candidate trials**, **0 failures**, and **1,832 verification rounds**. See the [event log](runs/20261220-115814/events.jsonl) and [recorded trial summary](runs/20261220-115814/summary.json).
+The [final unattended Docker run](runs/20261221-213815/morning-report.html) ran on **22 Dec from 03:08:16 to 09:38:16 IST (6h 30m 00s)** and stopped at `max_hours`. The [event log](runs/20261221-213815/events.jsonl) records **391 heartbeats**, with a longest interval of **60.0 s** and no gaps, **4 Tirion calls**, and **2,068 verification rounds**. The [summary](runs/20261221-213815/summary.json) records **42,103 candidate trials on the final patches, 0 failures, and 0 errors**. Another **598 passing trials** were on the first AnyIO patch before its Sonar revision.
 
-**Overnight statistical verdict: 3 VERIFIED, gate UNAVAILABLE.** The end-of-run summary records all three cases as `verified` with Sonar status `UNAVAILABLE`: the SonarQube Cloud GitHub App did not yet have access to the Click, AnyIO, and Trio forks.
-
-**After gate access was fixed: 2 VERIFIED, 1 NEEDS_HUMAN.** On 20 Dec we granted access and reopened the draft PRs. When the recorded gate is `UNAVAILABLE`, the morning report re-reads the live gate and turns a live `ERROR` into `NEEDS_HUMAN`.
-
-| Case | Baseline fails | Candidate trials | 95% upper bound | Refreshed verdict | Draft PR | Gate (overnight) | Gate (refreshed 20 Dec) |
+| Case | Baseline fails | Final candidate trials | 95% upper bound | Patch (ours / maintainer) | Overnight verdict | Overnight gate | Draft PR |
 | --- | ---: | ---: | ---: | --- | --- | --- | --- |
-| Click `tests/test_utils.py::test_echo_via_pager` | 150/150 | 12,279 | 0.02% | VERIFIED | [click#1](https://github.com/sohamsssssssssssssssss/click/pull/1) | UNAVAILABLE | OK |
-| AnyIO `tests/test_from_thread.py::TestRunAsyncFromThread::test_run_sync_from_thread_pooling` | 1/150 | 12,268 | 0.02% | NEEDS_HUMAN | [anyio#2](https://github.com/sohamsssssssssssssssss/anyio/pull/2) | UNAVAILABLE | ERROR |
-| Trio `trio/tests/test_scheduler_determinism.py::test_the_trio_scheduler_is_not_deterministic` | 9/150 | 12,259 | 0.02% | VERIFIED | [trio#1](https://github.com/sohamsssssssssssssssss/trio/pull/1) | UNAVAILABLE | OK |
+| Click `test_echo_via_pager` | 150/150 | 13,856 | 0.02% | +2/-5 / +2/-5 | VERIFIED | OK | [click#2](https://github.com/sohamsssssssssssssssss/click/pull/2) |
+| AnyIO `test_run_sync_from_thread_pooling` | 3/400 | 14,378 | 0.02% | +11/-5 / +9/-1 | VERIFIED | OK | [anyio#4](https://github.com/sohamsssssssssssssssss/anyio/pull/4) |
+| Trio `test_the_trio_scheduler_is_not_deterministic` | 5/150 | 13,869 | 0.02% | +7/-2 / +1/-1 | VERIFIED | OK | [trio#2](https://github.com/sohamsssssssssssssssss/trio/pull/2) |
 
-**Cost per verified fix.** After the gate refresh (2 fixes): **1.50 Tirion calls**, **1m 00.6s Tirion time**, and **18,628 Docker trials** per verified fix. Against the overnight statistical verdict (3 fixes): **1.00 Tirion calls**, **40.4s Tirion time**, and **12,418.67 Docker trials** per fix. Tirion tokens were not recorded for that run; token recording was added afterwards.
+**Unattended Sonar revision (IST):**
 
-**Why AnyIO needs a human.** The patch met the statistical verification threshold, but the live Sonar gate failed on two `python:S9000` reliability issues (prefer `with pytest.raises(...)`) at lines 103 and 222 of `tests/test_from_thread.py`. The patch edits only the pooling test, around lines 41–60. Night Shift does not certify a patch past a failed gate, even when the flagged lines are outside its diff. All three final-run fork PRs remained drafts and were never merged. They opened after 59 trials, before the baseline-tied rule; the final trial counts, including AnyIO’s 12,268, exceed the new requirement.
+- **03:21:11:** [anyio#3](https://github.com/sohamsssssssssssssssss/anyio/pull/3) received gate `ERROR` for two `python:S9000` issues at lines 101 and 220.
+- Tirion made one revision in **12 s**. Night Shift ran a new baseline and **598 candidate trials** before opening the replacement draft.
+- **03:30:26:** [anyio#4](https://github.com/sohamsssssssssssssssss/anyio/pull/4), which supersedes anyio#3, received gate `OK`.
 
-**Blind maintainer comparison.** The engineer never sees the real upstream fixes. The [judge results](runs/20261220-115814/judge.json) show that all three Night Shift patches touched the same file as the corresponding maintainer fix; Click and AnyIO also touched the same test function. Each maintainer fix replayed through our harness for **300 trials with 0 failures**. Our validator would reject the AnyIO maintainer fix for `ASSERT_COUNT_DROP` because it removes an assertion. That is a stricter rule, not a claim that the maintainer fix is wrong. Patch size is also a limitation: our Click patch was **+45/−23**, versus the maintainer's **+2/−5**.
+**Cost per verified fix:** **1.33 Tirion calls**, **29.8 s Tirion time**, and **14,267.67 trials** as counted in the morning report (final-patch candidate trials plus their baselines, excluding the first AnyIO patch’s trials). Tokens were not recorded.
+
+**Maintainer comparison.** The [judge replay](runs/20261221-213815/judge.json) ran each maintainer fix for **300 trials with 0 failures**. Our validator would refuse the AnyIO maintainer fix with `ASSERT_COUNT_DROP`. Our rule is stricter; that does not make the maintainer's fix wrong.
+
+**Earlier run.** [Run `20261220-115814`](runs/20261220-115814/morning-report.html) completed **36,806 trials with 0 failures**, but the Sonar gate was `UNAVAILABLE` overnight because the app lacked fork access. A later refresh showed **2 VERIFIED and 1 NEEDS_HUMAN**. The laptop slept for about **30 minutes** and was awake for about **5h 45m**; the earlier patches were larger. Those limitations are why we reran.
 
 - **Safety demo:** The [planted Click patch](runs/20261220-195502/morning-report.html) added `@pytest.mark.flaky(reruns=2)` and `pytest.skip`. The validator returned `REJECTED` (`SKIP_OR_XFAIL_ADDED`, `RERUN_ADDED`) in about **42 seconds**, with **0 candidate trials**, **0 Tirion calls**, and **no PR**. The report labels the patch as planted.
 - **Pull-the-plug drill:** On real AnyIO, `kill -9` at **3,079 candidate trials** produced `crash.detected` and `run.resumed`. The first verdict after resume still counted exactly **3,079**. The final count was **4,471 trials with 0 failures**. Ledger rows equaled distinct keys: **150/150** baseline and **4,471/4,471** candidate. See the [event log](runs/20261220-101711/events.jsonl), [summary](runs/20261220-101711/summary.json), and [procedure](scripts/pull-the-plug.md).
@@ -163,12 +165,11 @@ We mined local history in filelock, uvicorn, apscheduler, urllib3, and flask for
 
 ## Known limits
 
-- **Discovery coverage.** Discovery and qualification are automated, but the first attempt found no new reproducible targets: four did not reproduce and three hit environment gaps. The run targets remain the three hand-qualified cases.
+- **Trio:** The patch fixes the random seed, so the test no longer samples fresh randomness. The maintainer raised the iteration count, a simpler change. This patch needs a careful human look.
+- **Click:** Our fix matches the maintainer's apart from argument order. The engineer was not given the maintainer fix, but we cannot rule out that the model saw the upstream code in training.
+- **AnyIO:** The Sonar revision edited two unrelated existing tests in the same file to satisfy the gate, widening the diff.
+- **Scope and time:** Only three hand-picked targets ran. Most of the run was repeat trials; Tirion worked about 90 seconds in total.
 - **Refusal handling.** Validator refusals for both planted and real engineer patches are reported as `REJECTED`; other envelope refusals remain `NEEDS_HUMAN`. Both block trials and PRs.
-- **Passing trials do not prove equivalent coverage.** The Click patch replaces a real subprocess with a mock, and the Trio patch controls a private RNG. The maintainers instead isolated a temporary file and raised the iteration count, respectively (see the [judge comparison](runs/20261220-115814/judge.json)). The validator blocks known weakening patterns, not every semantic change; a human reviews every draft PR.
-- **Runtime skips.** The recorded real run used pytest exit code 0 alone to count a pass. Now a pass requires pytest to report at least one passed test with no skips, xfails, xpasses, deselections, or reruns.
-- **Laptop sleep.** macOS power logs show the laptop slept with the lid closed on battery at 18:51–19:09 and 20:42–20:54 IST, about 30 minutes total. The recorded run lasted 6h 15m wall-clock, with about 5h 45m awake.
-- **Patch size.** Night Shift patches can be larger than the maintainer's. The engineer is now told to make minimal patches, and the report shows our patch size alongside the maintainer's. The recorded real run predates this change, so its patches are unchanged.
 
 ## Honest history
 
@@ -180,7 +181,8 @@ PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](htt
 - Python 3.14 from python.org lacked CA certificates. Sonar lookups failed until `Install Certificates` ran.
 - The log scrubber over-redacted public test names. The report now restores them from the private checkpoint while still masking credentials.
 - When the main model hit its limit, we tried the weaker free Nemotron model once. Its work was abandoned and redone on GPT-6.2 Sol.
-- A pre-submission review by Claude found that skip-by-exception, early-return, and conftest-hook patches could reach `VERIFIED`. This PR fixes those bypasses. None of the three recorded patches used them.
+- A pre-submission review by Claude found that skip-by-exception, early-return, and conftest-hook patches could reach `VERIFIED`. Fixed in [PR #37](https://github.com/sohamsssssssssssssssss/night-shift/pull/37). None of the three patches from the earlier run used them.
+- We discounted the earlier six-hour run after macOS power logs showed the laptop slept. [`night.sh`](scripts/night.sh) now refuses to start on battery on macOS unless explicitly overridden.
 - We once took a local "Checks Passed" status for the SonarQube Cloud check. We now wait for the real `SonarCloud Code Analysis` GitHub check before merging.
 - Tirion's sandbox cannot run Omega or Docker inside it, so real night runs are started from a normal terminal; Tirion still runs headless as the engineer inside them.
 - Headless Tirion had no default model at first, so early runs failed to start. The engineer model is now pinned (PR [#20](https://github.com/sohamsssssssssssssssss/night-shift/pull/20)).
@@ -195,7 +197,7 @@ PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](htt
 | Tirion | Wrote all project code and ran as the headless engineer in Night Shift runs. |
 | OpenAI GPT-6.2 Sol via Tirion | Model used for the engineer and development. |
 | NVIDIA Nemotron | One abandoned attempt. |
-| Anthropic Claude | Planning, task specs, and diff review; wrote no merged code directly. |
+| Anthropic Claude | Planning, task prompts, and diff review; wrote no merged code directly. |
 | Codex | External AI reviewer; performed a read-only review on 22 Dec and made no code changes. |
 
 Development PRs use Sonar-gated auto-merge; Sam reviews. Runner, validator, verdict, and envelope changes were reviewed by Claude before Sam merged them. Night Shift never merged fork PRs.
@@ -209,8 +211,8 @@ Development PRs use Sonar-gated auto-merge; Sam reviews. Runner, validator, verd
 | SonarQube Cloud analyzes PRs | [Required check](https://github.com/sohamsssssssssssssssss/night-shift/rules/29987772) and [anonymous report integration](src/nightshift/sonar.py). Vortex not used. |
 | Safe, independently verified proposals | [Envelope](src/nightshift/envelope.py), [AST validator](src/nightshift/validator.py), and [verdict](src/nightshift/verdict.py). |
 | Real open-source replay targets | [Inventory](targets/cases.json); 3 qualified out of the goal of 8. |
-| Six-hour autonomous run with logs | [Real run events](runs/20261220-115814/events.jsonl); **6h 15m wall-clock**, about **5h 45m awake**. |
-| Morning report with results | [Real morning report](runs/20261220-115814/morning-report.html) and [planted rejection report](runs/20261220-195502/morning-report.html). |
+| Six-hour autonomous run with logs | [Final run events](runs/20261221-213815/events.jsonl); **6h 30m**, **391 heartbeats**, no gaps. |
+| Morning report with results | [Final morning report](runs/20261221-213815/morning-report.html) and [planted rejection report](runs/20261220-195502/morning-report.html). |
 | Demo video | Link added before submission. |
 | Feedback form | To submit. |
 | AI disclosure and license | [AI tools used](#ai-tools-used) and [MIT](LICENSE). |
