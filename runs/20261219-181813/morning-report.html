@@ -3,28 +3,74 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Night Shift · Morning report</title>
 <style>
-:root {color-scheme: light dark; font: 105%/1.6 system-ui, sans-serif}
-body {max-width: 56rem; margin: auto; padding: 2rem 5%; overflow-wrap: anywhere}
-article, section {border-top: 1px solid #8888; margin-top: 2rem}
-pre {padding: 1rem; overflow: auto; background: #8882; font-size: .9rem}
-a {color: #1460a4} @media (prefers-color-scheme: dark) {a {color: #8ed5ff}}
-strong {display: inline-block; margin-right: 1rem}
+:root {color-scheme: light dark; font: 100%/1.55 system-ui, sans-serif;
+  --paper:#fff; --ink:#172636; --link:#00645e; --panel:#eff6f5; --line:#b6c9c7}
+@media (prefers-color-scheme:dark) {
+  :root {--paper:#101a25; --ink:#edf3fa; --link:#7de4d3; --panel:#1c2d38; --line:#405664}
+}
+body {background:var(--paper); color:var(--ink); max-width:76rem; margin:auto; padding:2rem 4%; overflow-wrap:anywhere}
+h1,h2,h3 {line-height:1.2}
+h1 {font-size:1rem; letter-spacing:.06em; text-transform:uppercase; color:var(--link)}
+.stats {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.75rem}
+.stats div {background:var(--panel); border-radius:.65rem; padding:1rem}
+dd {margin:.25rem 0 0; font-size:1.18rem; font-weight:700; color:var(--link)}
+.story {list-style:none; padding:0}
+.story li {display:grid; grid-template-columns:4rem 1fr; padding:.25rem 0}
+time {color:var(--link); font-weight:650; font-variant-numeric:tabular-nums}
+li {margin:.35rem 0}
+@media (max-width:48rem) {
+  .stats {grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem}
+  .stats div {padding:.7rem} dd {font-size:1rem}
+}
+.lead {font-size:clamp(1.3rem,3vw,2rem); font-weight:650; line-height:1.3; max-width:44ch}
+article,section {border-top:1px solid var(--line); margin-top:2rem}
+pre {padding:1rem; overflow:auto; background:var(--panel); font-size:.9rem}
+a,summary {color:var(--link); text-underline-offset:.2em}
+summary {cursor:pointer; padding:.6rem 0; font-weight:600}
+strong {display:inline-block; margin-right:1rem}
+table {width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums}
+th,td {padding:.75rem .5rem; text-align:left; vertical-align:top; border-bottom:1px solid var(--line)}
+thead,.check {background:var(--panel)}
+tbody th {width:22%; overflow-wrap:anywhere}
+.badge,td a,td:nth-child(4) span {white-space:nowrap}
+td:nth-child(5) {min-width:7em}
+td:nth-child(3) {word-break:normal; overflow-wrap:normal}
+.check {padding:1rem}
+.badge {display:inline-block; background:#783909; color:white; font-size:.85rem; padding:.18rem .5rem; border-radius:.4rem}
+.verified {background:var(--link); color:var(--paper)}
+@media screen and (max-width:60rem) {
+  table,tbody,tr,td,tbody th {display:block; width:auto}
+  thead {position:absolute; clip-path:inset(50%); width:1px; overflow:hidden}
+  td {display:grid; grid-template-columns:40% 1fr; gap:.5rem; padding:.35rem .5rem; border:0}
+  td:before {content:attr(data-label); font-weight:600}
+  tbody th {background:var(--panel); margin-top:1rem}
+}
+@media print {
+  :root {--paper:white; --ink:black; --link:black; --panel:white; --line:#555; font-size:9pt}
+  body {padding:0} .badge {background:white; color:black; border:1px solid}
+  pre {white-space:pre-wrap; overflow:visible} tr,.check {break-inside:avoid}
+  h2,h3,summary {break-after:avoid}
+}
 </style></head><body><h1>Night Shift · Morning report</h1>
-<section aria-label="Run summary"><h2>Run at a glance</h2>
-<p>2026-12-19 23:48:13 IST → 2026-12-20 06:03:13 IST · Real Docker executor · Duration: 6h 15m 00s</p>
-<p>Cases: 1 · Candidate trials: 95,607 · Failures: 0 · Errors: 0
- · Tirion calls: 1</p>
-<p><strong>VERIFIED 1</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><p>Per verified fix: 1.00 Tirion calls · 0m 24.8s Tirion time · 95,619.00 trials</p><p>Draft PRs: 0</p>
-</section>
-<h2>What needs Sam</h2><ul><li>Review before merging · <a href="#case-0">tests/test_hash.py</a></li></ul>
+<p class="lead">1 of 1 flaky test fixed and verified overnight. 0 draft PRs are waiting for your review.</p><dl class="stats"><div><dt>Tests verified</dt><dd>1 of 1</dd></div><div><dt>Failures after the fix</dt><dd>0 in 95,607 trials</dd></div><div><dt>Unattended time</dt><dd>6h 15m, no gaps</dd></div><div><dt>Tirion calls</dt><dd>1</dd></div></dl>
+<h2>The night at a glance</h2><ol class="story"><li><time>23:48</time><span>The night shift started.</span></li><li><time>23:48</time><span>flaky-demo was verified after 59 trials.</span></li><li><time>06:03</time><span>The run ended because the time limit was reached.</span></li></ol>
+<h2>What needs Sam</h2>
+<table><thead><tr><th scope="col">Repository · test</th><th scope="col">Verdict</th><th scope="col">Failures before → after</th><th scope="col">Patch: ours vs maintainer</th><th scope="col">Sonar</th><th scope="col">Draft PR</th><th scope="col">What to do</th></tr></thead><tbody><tr><th scope="row"><a href="#case-0">flaky-demo · tests/test_hash.py</a></th><td data-label="Verdict"><span><span class="badge verified">VERIFIED</span></span></td><td data-label="Failures before → after"><span>6/12 → 0/95,607</span></td><td data-label="Patch: ours vs maintainer"><span>+1/-1</span></td><td data-label="Sonar"><span>Not applicable</span></td><td data-label="Draft PR"><span>None</span></td><td data-label="What to do"><span>Review, then merge if you agree</span></td></tr></tbody></table>
+<section><h2>What went wrong / what to doubt</h2><ul><li>The log did not record Tirion tokens for one or more cases.</li><li>The run ended at its time limit.</li></ul></section>
+<section><h2>Run details</h2>
+<p>2026-12-19 23:48:13 IST → 2026-12-20 06:03:13 IST · Real Docker executor · 375 heartbeats · Candidate errors: 0</p>
+<p><strong>VERIFIED 1</strong><strong>REJECTED 0</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><p>Per verified fix: 1.00 Tirion call · 0m 24.8s Tirion time · 95,619.00 trials</p>
+<p>Median patch size: 2 changed lines</p></section>
 <article id="case-0"><h2>tests/test_hash.py</h2>
 
 <p><strong>VERIFIED</strong>Rule: Zero failures; 95% upper bound below 5%</p>
 <p>Baseline: 6/12 failed · Clopper–Pearson 95% interval: 21.09%–78.91%<br>
-Candidate: 95607 trials · 95607 passed · 0 failed · 0 errors<br>
+Candidate: 95,607 trials · 95,607 passed · 0 failed · 0 errors<br>
 Validator: Passed</p>
-<p>Time to first verdict: 0m 40.2s · Tirion calls: 1</p>
-<p>Cost: 1 Tirion calls · Tirion time: 0m 24.8s · Tirion tokens: not recorded · Docker trials: 95,619</p>
+<p>Time to first verdict: 0m 40.2s</p>
+<p>Cost: 1 Tirion call · Tirion time: 0m 24.8s · Tirion tokens: not recorded · Docker trials: 95,619</p>
+<p class="check"><strong>Check before merging</strong>Confirm the target still tests the intended behavior.</p>
+<details><summary>Parent → ours · Patch size: +1/-1</summary>
 <pre>--- a/tests/test_hash.py
 +++ b/tests/test_hash.py
 @@ -2,4 +2,4 @@
@@ -32,9 +78,9 @@ Validator: Passed</p>
  
  def test_shift_order() -&gt; None:
 -    assert list(shifts()) == [&quot;day&quot;, &quot;night&quot;]
-+    assert sorted(shifts()) == [&quot;day&quot;, &quot;night&quot;]</pre>
-<p>No draft PR · Sonar not applicable</p></article>
-<section><h2>Timeline</h2><ol><li>23:48:16 IST · Case 1 · Baseline done: 6/12 failed</li><li>23:48:53 IST · Case 1 · First verdict: VERIFIED</li><li>06:03:13 IST · Case 1 · ENVELOPE_BLOCK: max_hours reached</li><li>06:03:13 IST · run.finished</li><li>4,778 verification rounds</li></ol></section>
++    assert sorted(shifts()) == [&quot;day&quot;, &quot;night&quot;]</pre></details>
+No draft PR · Sonar not applicable</article>
+<section><details><summary>Timeline</summary><ol><li>23:48:16 IST · Case 1 · Baseline done: 6/12 failed</li><li>23:48:53 IST · Case 1 · First verdict: VERIFIED</li><li>06:03:13 IST · Case 1 · ENVELOPE_BLOCK: max_hours reached</li><li>06:03:13 IST · run.finished</li><li>4,778 verification rounds</li></ol></details></section>
 <section><h2>Honest limits</h2>
 <p>The validator can miss dynamic aliases, indirect retries and semantic weakening.
 Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
