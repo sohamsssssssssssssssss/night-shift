@@ -26,12 +26,40 @@ _HEADER = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Night Shift · Morning report</title>
 <style>
-:root {color-scheme: light dark; font: 105%/1.6 system-ui, sans-serif}
-body {max-width: 56rem; margin: auto; padding: 2rem 5%; overflow-wrap: anywhere}
-article, section {border-top: 1px solid #8888; margin-top: 2rem}
-pre {padding: 1rem; overflow: auto; background: #8882; font-size: .9rem}
-a {color: #1460a4} @media (prefers-color-scheme: dark) {a {color: #8ed5ff}}
-strong {display: inline-block; margin-right: 1rem}
+:root {color-scheme: light dark; font: 100%/1.55 system-ui, sans-serif;
+  --paper:#fff; --ink:#172636; --link:#074f9c; --panel:#edf3f8; --line:#8195a7}
+@media (prefers-color-scheme:dark) {
+  :root {--paper:#101a25; --ink:#edf3fa; --link:#9cd8ff; --panel:#203143; --line:#778da3}
+}
+body {background:var(--paper); color:var(--ink); max-width:76rem; margin:auto; padding:2rem 4%; overflow-wrap:anywhere}
+h1,h2,h3 {line-height:1.2}
+h1 {font-size:1rem; letter-spacing:.06em; text-transform:uppercase}
+.lead {font-size:clamp(1.3rem,3vw,2rem); font-weight:650; line-height:1.3; max-width:44ch}
+article,section {border-top:1px solid var(--line); margin-top:2rem}
+pre {padding:1rem; overflow:auto; background:var(--panel); font-size:.9rem}
+a,summary {color:var(--link); text-underline-offset:.2em}
+summary {cursor:pointer; padding:.6rem 0; font-weight:600}
+strong {display:inline-block; margin-right:1rem}
+table {width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums}
+th,td {padding:.75rem .5rem; text-align:left; vertical-align:top; border-bottom:1px solid var(--line)}
+thead,.check {background:var(--panel)}
+tbody th {width:23%}
+.check {padding:1rem}
+.badge {display:inline-block; background:#783909; color:white; font-size:.85rem; padding:.18rem .5rem; border-radius:.4rem}
+.verified {background:#075942}
+@media screen and (max-width:60rem) {
+  table,tbody,tr,td,tbody th {display:block; width:auto}
+  thead {position:absolute; clip-path:inset(50%); width:1px; overflow:hidden}
+  td {display:grid; grid-template-columns:40% 1fr; gap:.5rem; padding:.35rem .5rem; border:0}
+  td:before {content:attr(data-label); font-weight:600}
+  tbody th {background:var(--panel); margin-top:1rem}
+}
+@media print {
+  :root {--paper:white; --ink:black; --link:black; --panel:white; --line:#555; font-size:9pt}
+  body {padding:0} .badge {background:white; color:black; border:1px solid}
+  pre {white-space:pre-wrap; overflow:visible} tr,.check {break-inside:avoid}
+  h2,h3,summary {break-after:avoid}
+}
 </style></head><body><h1>Night Shift · Morning report</h1>"""
 _ACTIONS = {
     'needs_human': 'Investigate', 'verified': 'Review before merging',
@@ -96,19 +124,29 @@ def _status(data: dict) -> str:
     return escape(str(data['status']) + (f": {data['reason']}" if data.get('reason') else ''))
 
 
-def _draft(url: str, snapshot: dict) -> str:
-    coordinates = sonar.pr_coordinates(url)
-    if not coordinates:
+def _label(url: str) -> str:
+    return f'{url.split("/")[-3]}#{url.split("/")[-1]}' if sonar.pr_coordinates(url) else 'Invalid draft PR URL'
+
+
+def _link(url: str, jobs: set[str]) -> str:
+    if not sonar.pr_coordinates(url) or _public(url, jobs) != url:
         return 'Invalid draft PR URL'
-    link = f'<a href="{escape(url)}">Draft PR #{coordinates[1]}</a>'
-    status = snapshot.get('status', 'UNAVAILABLE')
-    label = _status(snapshot.get('gate', {'status': status}))
+    return f'<a href="{escape(url)}">{escape(_label(url))}</a>'
+
+
+def _gate(snapshot: dict) -> str:
+    return snapshot.get('gate', snapshot).get('status', 'UNAVAILABLE')
+
+
+def _issues(snapshot: dict) -> str:
     issues = snapshot.get('issues', [])
     if isinstance(issues, dict):  # Older run summaries
         issues = issues.get('issues', [])
-    messages = '; '.join(escape(str(issue.get('message', 'No message'))) for issue in issues)
-    note = ' · Sonar not confirmed' if label.upper() not in {'OK', 'ERROR'} else ''
-    return f'{link} · Sonar gate: {label}{note} · Open issues: {messages or "None recorded"}'
+    messages = []
+    for issue in issues:
+        location = ':'.join(str(issue[k]) for k in ('file', 'line') if issue.get(k) is not None)
+        messages.append(' · '.join(filter(None, (issue.get('rule'), location, issue.get('message', 'No message')))))
+    return '; '.join(messages) or 'None recorded'
 
 
 def _drafts(case: dict):
@@ -118,8 +156,30 @@ def _drafts(case: dict):
         yield case['pr'], case.get('sonar') or {}
 
 
-def _pr(case: dict) -> str:
-    drafts = [_draft(url, snapshot) for url, snapshot in _drafts(case)]
+def _gate_entry(url: str, snapshot: dict, case: dict, metric: dict, jobs: set[str]) -> str:
+    gate = snapshot.get('gate') or snapshot
+    label = _status({'status': _gate(snapshot), 'reason': _public(gate.get('reason') or '', jobs)})
+    note = ' · Sonar not confirmed' if _gate(snapshot) not in {'OK', 'ERROR'} else ''
+    link = _link(url, jobs)
+    if url != case.get('pr'):
+        link += ' · superseded by ' + _link(case['pr'], jobs) if case.get('pr') else ' · superseded'
+    time = metric.get('gates', {}).get(url, 'Time not recorded')
+    return f'{time} · {link} · Sonar gate: {label}{note} · Open issues: {escape(_public(_issues(snapshot), jobs))}'
+
+
+def _pr(case: dict, metric: dict, jobs: set[str]) -> str:
+    drafts = [_gate_entry(row['pr'], row, case, metric, jobs) for row in case.get('sonar_history', [])]
+    if case.get('sonar_revisions'):
+        drafts.append(metric.get('revision', 'Time not recorded') + ' · Tirion revision')
+        total = (case.get('revision_outcome') or {}).get('total')
+        if total:
+            drafts.append(metric.get('retest', 'Time not recorded') + f' · Retest: {total:,} trials')
+    if case.get('pr'):
+        current = _gate_entry(case['pr'], case.get('sonar') or {}, case, metric, jobs)
+        if case.get('sonar_history'):
+            drafts.append(current)
+        else:
+            drafts.insert(0, current)
     if not drafts:
         return 'No draft PR · Sonar not applicable'
     revision = case.get('revision_outcome') or {}
@@ -127,9 +187,9 @@ def _pr(case: dict) -> str:
     if revision.get('decision'):
         details += ' · ' + escape(revision['decision'].upper())
         if revision.get('reasons'):
-            details += ' · ' + escape('; '.join(revision['reasons']))
+            details += ' · ' + escape(_public('; '.join(revision['reasons']), jobs))
     drafts.append('Sonar revision: ' + details)
-    return '<br>'.join(drafts)
+    return '<details><summary>Sonar timeline</summary>' + '<br>'.join(drafts) + '</details>'
 
 
 def _decision(case: dict) -> str:
@@ -184,15 +244,12 @@ def _comparison(row: dict | None, executor: str, jobs: set[str]) -> str:
     maintainer_label = 'Parent → maintainer'
     if maintainer_diff:
         maintainer_label += f' · Maintainer fix: {_size_label(maintainer_diff)}'
-    diffs = ''.join(
-        f'<details><summary>{label}</summary><pre>{escape(_public(diff, jobs) or "No diff")}</pre></details>'
-        for label, diff in (('Parent → ours', row['diffs']['ours']), (maintainer_label, maintainer_diff))
-    )
+    diff = escape(_public(maintainer_diff, jobs) or 'No diff')
     return f"""<section><h3>Maintainer comparison</h3>
 <p>Category: {escape(row['category'])} · File overlap: {escape(row['overlap'])}{mode}</p>
 <p>Ours{status}: {_judge_side(ours)}</p>
 <p>Maintainer: {_judge_side(theirs)}<br>Validator: {check}</p>
-{diffs}</section>"""
+<details><summary>{maintainer_label}</summary><pre>{diff}</pre></details></section>"""
 
 
 def _trial_total(case: dict) -> int:
@@ -206,13 +263,47 @@ def _cost(case: dict, metric: dict, calls: int | str) -> str:
             f' · Docker trials: {_trial_total(case):,}')
 
 
-def _case(case: dict, index: int, comparison: str, metrics: dict, jobs: set[str]) -> str:
-    decision = _decision(case)
-    default = ('Zero failures; 95% upper bound below 5%' if decision == 'verified'
-               else 'No decision recorded')
-    rule = '; '.join(case.get('reasons', [])) or default
+def _rule(case: dict, metric: dict) -> str:
+    reasons = '; '.join(case.get('reasons', []))
+    needed = case.get('baseline_trials_needed')
+    baseline = case.get('baseline') or {}
+    if needed and baseline.get('failed'):
+        failed = baseline['failed']
+        valid = failed + baseline.get('passed', baseline['total'] - failed - baseline.get('errored', 0))
+        rate = min(.05, failed / valid)
+        rule = f'Zero failures; 95% upper bound below {rate * 100:.4g}%'
+        original = metric.get('baseline')
+        if case.get('sonar_history') and original and original.get('total'):
+            rule += f" · Original baseline: {original['failed']}/{original['total']}"
+        rule += f' · {needed:,} passing trials needed from the original baseline'
+        return f'{reasons} · {rule}' if reasons else rule
+    rule = reasons or ('Zero failures; 95% upper bound below 5%' if _decision(case) == 'verified'
+                       else 'No decision recorded')
     if case.get('trials_needed'):
         rule += f" · target: {case['trials_needed']} passing trials"
+    return rule
+
+
+def _checks(case: dict, comparison: dict) -> list[str]:
+    notes = []
+    if re.search(r'^\+(?!\+)[^#\n]*\.seed\s*\(', case.get('diff') or '', re.M):
+        notes.append('The patch sets a random seed. Check whether the test still covers the intended variation.')
+    path, *parts = case['test'].split('::')
+    target = '.'.join(parts).split('[')[0]
+    tests = comparison.get('ours', {}).get('tests', {})
+    others = [name for file, names in tests.items() for name in names
+              if file != path or (parts and _MASK not in parts and name != target)]
+    if others:
+        notes.append('Other tests touched: ' + ', '.join(others))
+    elif _MASK in parts and sum(map(len, tests.values())) > 1:
+        notes.append('Other tests touched; target name redacted. Check the test list below.')
+    return notes
+
+
+def _case(case: dict, index: int, comparison: str, metrics: dict, jobs: set[str]) -> str:
+    decision = _decision(case)
+    rule = _public(_rule(case, metrics), jobs)
+    check = '; '.join(metrics['checks']) or 'Confirm the target still tests the intended behavior.'
     patch = case.get('diff') or ''
     size = _size_label(patch) if patch else 'no patch'
     diff = escape(_public(patch or 'No patch recorded', jobs))
@@ -231,9 +322,10 @@ Candidate: {_candidate(case.get('candidate'))}<br>
 Validator: {_validator(case.get('validation'), jobs)}</p>
 <p>Time to first verdict: {elapsed} · Tirion calls: {calls}</p>
 <p>{_cost(case, metrics, calls)}</p>
-<p>Patch size: {size}</p>
-<pre>{diff}</pre>
-<p>{_pr(case)}</p>{comparison}</article>"""
+<p class="check"><strong>Check before merging</strong>{escape(_public(check, jobs))}</p>
+<details><summary>Parent → ours · Patch size: {size}</summary>
+<pre>{diff}</pre></details>
+{_pr(case, metrics, jobs)}{comparison}</article>"""
 
 
 def _elapsed(start: str | None, end: str | None) -> str:
@@ -294,7 +386,7 @@ def _key_event(row: dict, metric: dict) -> bool:
     if event == 'case.started':
         metric.setdefault('start', row['ts'])
     elif event == 'baseline.complete' and not metric.get('baseline'):
-        metric['baseline'] = True
+        metric['baseline'] = row['data']
         return True
     elif event == 'verdict' and 'verdict' not in metric and not row.get('data', {}).get('round', 0):
         metric['verdict'] = row['ts']
@@ -321,11 +413,24 @@ def _record_cost(row: dict, metric: dict, starts: dict) -> None:
                     metric['tokens'][name] += value
 
 
+def _revision_time(row: dict, metric: dict, zone: ZoneInfo) -> None:
+    data = row.get('data', {})
+    if row['event'] == 'tirion.started' and data.get('revision'):
+        field = 'revision'
+    elif row['event'] == 'step.finished' and row.get('step') == 'sonar-revision':
+        field = 'retest'
+    else:
+        return
+    metric[field] = datetime.fromisoformat(row['ts']).astimezone(zone).strftime('%H:%M:%S %Z')
+
+
 def _timeline(cases: list[dict], events: list[dict], jobs: set[str], zone: ZoneInfo) -> tuple[str, list[dict]]:
     metrics = [{'calls': 0, 'seconds': 0.0, 'timed': 0, 'tokens': Counter()} for _ in cases]
     pending = [{} for _ in cases]
     items = []
     opened = set()
+    replaced = {row['pr']: _label(case['pr']) for case in cases if case.get('pr')
+                for row in case.get('sonar_history', [])}
     for row, index in _event_cases(cases, events):
         metric = metrics[index] if index is not None else {}
         if row['event'] == 'run.resumed':
@@ -333,14 +438,19 @@ def _timeline(cases: list[dict], events: list[dict], jobs: set[str], zone: ZoneI
                 starts.clear()
         if index is not None:
             _record_cost(row, metric, pending[index])
+            _revision_time(row, metric, zone)
         if not _key_event(row, metric):
             continue
         event, data = row['event'], row.get('data', {})
         time = datetime.fromisoformat(row['ts']).astimezone(zone).strftime('%H:%M:%S %Z')
         pr = data.get('pr')
+        if event == 'sonar.gate':
+            metric.setdefault('gates', {})[pr] = time
+        if pr in replaced:
+            data = dict(data, pr=f'{_label(pr)} superseded by {replaced[pr]}')
         if event == 'sonar.gate' and pr and pr not in opened:
             items.append(f'<li>{time} · Draft PR opened (first observed at Sonar gate): '
-                         f'{escape(_public(pr, jobs))}</li>')
+                         f'{escape(_public(data["pr"], jobs))}</li>')
         if event in {'pr.opened', 'sonar.gate'}:
             opened.add(pr)
         label = _event_label(event, data)
@@ -349,7 +459,8 @@ def _timeline(cases: list[dict], events: list[dict], jobs: set[str], zone: ZoneI
         items.append(f'<li>{time} · {escape(_public(label, jobs))}</li>')
     recorded = {url for case in cases for url, _ in _drafts(case) if sonar.pr_coordinates(url)}
     for url in sorted(recorded - opened):
-        items.append(f'<li>Draft PR opened (time not recorded): {escape(_public(url, jobs))}</li>')
+        label = f'{_label(url)} superseded by {replaced[url]}' if url in replaced else url
+        items.append(f'<li>Draft PR opened (time not recorded): {escape(_public(label, jobs))}</li>')
     rounds = sum(row['event'] == 'verification.round' for row in events)
     if rounds:
         items.append(f'<li>{rounds:,} verification rounds</li>')
@@ -377,7 +488,9 @@ def _gap_seconds(events: list[dict]) -> float:
     return sum(seconds - 60 for seconds in intervals if seconds > 120)
 
 
-def _banner(summary: dict, comparisons: dict, window: str, mode: str, metrics: list[dict], gap: float) -> str:
+def _banner(summary: dict, comparisons: dict, window: str, mode: str, metrics: list[dict], events: list[dict]) -> str:
+    gap = _gap_seconds(events)
+    beats = sum(row['event'] == 'heartbeat' for row in events)
     cases = summary['cases']
     counts = Counter(map(_decision, cases))
     verdicts = dict.fromkeys([*(d.name for d in Decision), *(key.upper() for key in counts)])
@@ -386,8 +499,7 @@ def _banner(summary: dict, comparisons: dict, window: str, mode: str, metrics: l
     trials = sum(batch.get('total', 0) for batch in candidate)
     failures = sum(batch.get('failed', 0) for batch in candidate)
     errors = sum(batch.get('errored', 0) for batch in candidate)
-    drafts = {url: snapshot for case in cases for url, snapshot in _drafts(case) if sonar.pr_coordinates(url)}
-    links = '<br>'.join(_draft(url, snapshot) for url, snapshot in drafts.items())
+    drafts = {case['pr'] for case in cases if sonar.pr_coordinates(case.get('pr') or '')}
     overlap = Counter(row['overlap'] for row in comparisons.values())
     overlap_line = ' · '.join(f'{escape(key)}: {count}' for key, count in sorted(overlap.items()))
     sizes = [sum(_patch_size(case['diff'])) for case in cases if case.get('diff')]
@@ -396,11 +508,97 @@ def _banner(summary: dict, comparisons: dict, window: str, mode: str, metrics: l
     wall = (datetime.fromisoformat(summary['end']) - datetime.fromisoformat(summary['start'])).total_seconds()
     timing = f' · Heartbeat gaps: {_duration(gap)} · Estimated active time: {_duration(max(0, wall - gap))}' if gap else ''
     return f"""<section aria-label="Run summary"><h2>Run at a glance</h2>
-<p>{escape(window)} · {mode} · Duration: {duration}{timing}</p>
+<p>{escape(window)} · {mode} · Wall-clock Duration: {duration} · {beats:,} heartbeats{timing or ' · no heartbeat gaps'}</p>
 <p>Cases: {len(cases)} · Candidate trials: {trials:,} · Failures: {failures:,} · Errors: {errors:,}
  · Tirion calls: {summary.get('calls', 'Not recorded')}</p>
-<p>{totals}</p><p>{_per_fix(summary, metrics, counts['verified'])}</p><p>Draft PRs: {len(drafts)}{f'<br>{links}' if links else ''}</p>
+<p>{totals}</p><p>{_per_fix(summary, metrics, counts['verified'])}</p><p>Draft PRs: {len(drafts)}</p>
 {median_line}{f'<p>Maintainer file overlap: {overlap_line}</p>' if overlap else ''}</section>"""
+
+
+def _failures(batch: dict | None) -> str:
+    return f"{batch['failed']:,}/{batch['total']:,}" if batch and batch.get('total') else 'Not run'
+
+
+def _gate_path(case: dict) -> str:
+    return ' → revised → '.join(_gate(snapshot) for _, snapshot in _drafts(case)) or 'Not applicable'
+
+
+_COLUMNS = ('Verdict', 'Failures before → after', 'Patch: ours vs maintainer', 'Sonar', 'Draft PR', 'What to do')
+
+
+def _row(case: dict, index: int, comparison: dict, jobs: set[str]) -> str:
+    url = case.get('pr') or ''
+    repo = url.split('/')[-3] if sonar.pr_coordinates(url) else case.get('repo', '')
+    name = case['test'].split('::')[-1]
+    title = escape(_public(' · '.join(filter(None, (repo, name))), jobs))
+    decision = _decision(case)
+    badge = 'badge verified' if decision == 'verified' else 'badge'
+    size = _size_label(case['diff']) if case.get('diff') else 'No patch'
+    if other := comparison.get('diffs', {}).get('maintainer'):
+        size += ' vs ' + _size_label(other)
+    cells = (f'<span class="{badge}">{escape(decision.upper())}</span>',
+             f"{_failures(case.get('baseline'))} → {_failures(case.get('candidate'))}",
+             size, escape(_gate_path(case)), _link(url, jobs) if url else 'None',
+             _ACTIONS.get(decision, 'Resume'))
+    body = ''.join(f'<td data-label="{label}"><span>{value}</span></td>' for label, value in zip(_COLUMNS, cells))
+    return f'<tr><th scope="row"><a href="#case-{index}">{title}</a></th>{body}</tr>'
+
+
+def _decisions(cases: list[dict], comparisons: dict, jobs: set[str], simulated: bool) -> str:
+    verified = [case for case in cases if _decision(case) == 'verified']
+    count = len({case['pr'] for case in verified if sonar.pr_coordinates(case.get('pr') or '')})
+    waiting = '1 draft PR is' if count == 1 else f'{count} draft PRs are'
+    lead = f'{len(verified)} of {len(cases)} flaky tests fixed and verified overnight. {waiting} waiting for your review.'
+    if simulated:
+        lead = f'Simulated executor: {len(verified)} of {len(cases)} tests marked verified.'
+    ordered = sorted(enumerate(cases), key=lambda pair: _decision(pair[1]) != 'needs_human')
+    rows = ''.join(_row(case, i, comparisons.get(case['test'], {}), jobs) for i, case in ordered)
+    headers = ''.join(f'<th scope="col">{text}</th>' for text in ('Repository · test', *_COLUMNS))
+    return f'''<p class="lead">{lead}</p><h2>What needs Sam</h2>
+<table><thead><tr>{headers}</tr></thead><tbody>{rows}</tbody></table>'''
+
+
+def _concerns(case: dict, comparison: dict, metric: dict):
+    revision = case.get('revision_outcome') or {}
+    if revision.get('decision') and revision['decision'] != 'verified':
+        yield 'Revision ' + revision['decision'] + ': ' + ('; '.join(revision.get('reasons', [])) or 'No reason recorded')
+    if _decision(case) != 'verified':
+        yield _decision(case).upper() + ': ' + ('; '.join(case.get('reasons', [])) or 'No reason recorded')
+    for url, snapshot in _drafts(case):
+        status = _gate(snapshot)
+        if status == 'ERROR':
+            label = _label(url)
+            if case.get('pr') and url != case['pr']:
+                label += ' superseded by ' + _label(case['pr'])
+            yield f'{label} · Sonar gate: ERROR · {_issues(snapshot)} · Gate path: {_gate_path(case)}'
+        elif status != 'OK':
+            yield f'{_label(url)} · Sonar gate: {status} · Sonar not confirmed'
+    for stage in ('baseline', 'candidate'):
+        if errors := (case.get(stage) or {}).get('errored'):
+            yield f'{stage}: {errors:,} errored trials'
+    if comparison:
+        ours, theirs = comparison['ours'], comparison['maintainer']
+        if theirs.get('errors'):
+            yield f"Maintainer: {theirs['errors']:,} errored trials"
+        if comparison['diffs'].get('maintainer') and ours['added'] + ours['removed'] > theirs['added'] + theirs['removed']:
+            yield 'Our patch is larger than the maintainer’s by changed lines.'
+    yield from metric['checks']
+
+
+def _doubts(summary: dict, comparisons: dict, events: list[dict], metrics: list[dict], jobs: set[str]) -> str:
+    items = []
+    for i, case in enumerate(summary['cases']):
+        label = _label(case['pr']) if case.get('pr') else case['test']
+        for note in _concerns(case, comparisons.get(case['test'], {}), metrics[i]):
+            items.append(f'<li><a href="#case-{i}">{escape(_public(label, jobs))}</a> · {escape(_public(note, jobs))}</li>')
+    if gap := _gap_seconds(events):
+        items.append(f'<li>Heartbeat gaps: {_duration(gap)}</li>')
+    if any(m['calls'] and not m['tokens'] for m in metrics) or (summary.get('calls') and not any(m['tokens'] for m in metrics)):
+        items.append('<li>Tirion tokens: not recorded for one or more cases.</li>')
+    if any(e['event'] == 'ENVELOPE_BLOCK' and e.get('data', {}).get('reason') == 'max_hours reached' for e in events):
+        items.append('<li>The run ended at its time limit.</li>')
+    body = '<ul>' + ''.join(items) + '</ul>' if items else '<p>Nothing recorded</p>'
+    return f'<section><h2>What went wrong / what to doubt</h2>{body}</section>'
 
 
 def render(summary: dict, events: list[dict], judge: dict | None = None) -> str:
@@ -411,24 +609,28 @@ def render(summary: dict, events: list[dict], judge: dict | None = None) -> str:
     start = datetime.fromisoformat(summary['start']).astimezone(zone)
     end = datetime.fromisoformat(summary['end']).astimezone(zone)
     window = f'{start:%Y-%m-%d %H:%M:%S %Z} → {end:%Y-%m-%d %H:%M:%S %Z}'
-    cases = summary['cases']
+    cases = []
+    for case in summary['cases']:
+        ours = comparisons.get(case['test'], {}).get('diffs', {}).get('ours')
+        if ours and case.get('diff') in (None, '', _MASK):
+            case = dict(case, diff=ours)
+        cases.append(case)
+    summary = dict(summary, cases=cases)
     jobs = {case[key] for case in cases for key in ('job', 'revision_job') if case.get(key) not in (None, _MASK)}
     timeline, metrics = _timeline(cases, events, jobs, zone)
-    ordered = sorted(enumerate(cases), key=lambda pair: _decision(pair[1]) != 'needs_human')
-    actions = ''.join(
-        f'<li>{_ACTIONS.get(_decision(case), "Resume")} · <a href="#case-{i}">{escape(_public(case["test"], jobs))}</a></li>'
-        for i, case in ordered
-    )
+    for case, metric in zip(cases, metrics):
+        metric['checks'] = _checks(case, comparisons.get(case['test'], {}))
     mode = 'Simulated executor' if summary['simulated'] else 'Real Docker executor'
     simulation = ('Simulated trials illustrate the workflow; only a real executor tests the patch. '
                   if summary['simulated'] or executor == 'fake' else '')
     articles = ''.join(_case(case, i, _comparison(comparisons.get(case['test']), executor, jobs), metrics[i], jobs)
                        for i, case in enumerate(cases))
     return f"""{_HEADER}
-{_banner(summary, comparisons, window, mode, metrics, _gap_seconds(events))}
-<h2>What needs Sam</h2><ul>{actions}</ul>
+{_decisions(cases, comparisons, jobs, summary['simulated'])}
+{_doubts(summary, comparisons, events, metrics, jobs)}
+{_banner(summary, comparisons, window, mode, metrics, events)}
 {articles}
-<section><h2>Timeline</h2>{timeline}</section>
+<section><details><summary>Timeline</summary>{timeline}</details></section>
 <section><h2>Honest limits</h2>
 <p>{simulation}The validator can miss dynamic aliases, indirect retries and semantic weakening.
 Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
@@ -486,6 +688,8 @@ def _restore(directory: Path, summary: dict, judge: dict | None) -> None:
     for case, plan, row in zip(cases, plans, progress, strict=True):
         original = case['test']
         case['test'] = plan['test_id']
+        if not case.get('pr'):
+            case['repo'] = (plan.get('draft_pr') or {}).get('fork_repo') or Path(plan.get('repo_path', '')).name
         if original in comparisons:
             restored_comparisons[case['test']] = comparisons[original]
         for key in ('job', 'revision_job', 'validation'):

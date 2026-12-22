@@ -9,6 +9,7 @@ import test, { type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { SAFE_PATH } from '../src/engineer.ts';
 import { checkPlan } from '../src/night-plan.ts';
+import { emitEngineerUsage } from '../src/night-case.ts';
 
 function fixture(t: TestContext, calls = 1, id = 'good', model?: { provider_profile: string; base_model: string }) {
   const root = mkdtempSync(join(tmpdir(), 'night-'));
@@ -91,6 +92,19 @@ test('passes the plan model to Tirion and shows it in the morning report', async
   assert.deepEqual(JSON.parse(readFileSync(join(engineer, 'engineer.json'), 'utf8')).engineer_model, model);
   assert.match(readFileSync(join(f.run, 'morning-report.html'), 'utf8'),
     /Engineer model: chatgpt:work\/team\/gpt-6\.2-sol/);
+});
+
+test('records reported result-json turn tokens, not session totals, pricing or estimates', () => {
+  const events: unknown[] = [];
+  const emit = (event: string, data?: object) => events.push({ event, data });
+  const counts = { input_tokens: 36819, output_tokens: 339, cached_input_tokens: 31257,
+    reasoning_output_tokens: 16, cache_write_input_tokens: 0 };
+  emitEngineerUsage(emit, { turn: { ...counts, estimated_usd_micros: 17639, priced_provider_calls: 3,
+    provider_requests: [{ usage_authority: 'provider_reported' }] }, session: { input_tokens: 99999 } });
+  emitEngineerUsage(emit, { turn: { input_tokens: 24, provider_requests: [{ usage_authority: 'estimated' }] } });
+  emitEngineerUsage(emit, { turn: { estimated_input_tokens: 100, output_tokens: -1, input_tokens: '12' } });
+  emitEngineerUsage(emit, { session: counts });
+  assert.deepEqual(events, [{ event: 'engineer.usage', data: { tokens: counts } }]);
 });
 
 test('records only numeric fields in engineer usage', async t => {

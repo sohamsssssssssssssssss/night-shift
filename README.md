@@ -1,5 +1,7 @@
 # Night Shift
 
+[![Tests](https://github.com/sohamsssssssssssssssss/night-shift/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/sohamsssssssssssssssss/night-shift/actions/workflows/tests.yml)
+
 **Night Shift proposes test-only fixes for flaky pytest tests overnight and shows the evidence by morning.**
 
 Flaky tests waste team time on reruns and on deciding whether a failure is real.<br>
@@ -195,12 +197,12 @@ PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](htt
 | Tool | Role |
 | --- | --- |
 | Tirion | Wrote all project code and ran as the headless engineer in Night Shift runs. |
-| OpenAI GPT-6.2 Sol via Tirion | Model used for the engineer and development. |
+| OpenAI GPT-6.3 Astra | Via Tirion: development of the first PRs and some of the last. Via Codex: planning review and a read-only review on 22 Dec, with no code changes. |
+| OpenAI GPT-6.2 Sol via Tirion | Development of later PRs, and the pinned headless engineer in the final night run. |
 | NVIDIA Nemotron | One abandoned attempt. |
 | Anthropic Claude | Planning, task prompts, and diff review; wrote no merged code directly. |
-| Codex | External AI reviewer; performed a read-only review on 22 Dec and made no code changes. |
 
-Development PRs use Sonar-gated auto-merge; Sam reviews. Runner, validator, verdict, and envelope changes were reviewed by Claude before Sam merged them. Night Shift never merged fork PRs.
+Development PRs use Sonar-gated auto-merge; Sam reviews. Runner, validator, verdict, and envelope changes were reviewed by Claude before Sam merged them, except report and judge PR #30, which was merged first and reviewed afterwards. Night Shift never merged fork PRs.
 
 ## Hackathon checklist
 

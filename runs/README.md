@@ -2,7 +2,7 @@
 
 Each `YYYYMMDD-HHMMSS/` directory uses the UTC start time and contains the append-only `events.jsonl`, the latest `summary.json`, and `morning-report.html` after rendering.
 
-Never commit simulated or staged runs here. See the [simulated sample](../docs/sample-report/) instead.
+Never commit simulated runs here. The one planted-patch safety demo (20261220-195502) is labelled as planted in its report and below. See the [simulated sample](../docs/sample-report/) instead.
 
 - [`20261221-213815`](20261221-213815/): **Headline run.** 6h 30m, 391 heartbeats with no gaps, and 42,103 final-patch trials with 0 failures and 0 errors. All three cases were `VERIFIED` with gate `OK` overnight after one unattended AnyIO revision.
 - [`20261219-181813`](20261219-181813/): 6h 15m rehearsal of the demo case with real Docker and 375 consecutive one-minute heartbeats.

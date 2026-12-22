@@ -68,6 +68,22 @@ def _is_test(nodes: _Nodes) -> bool:
     return bool(nodes) and isinstance(nodes[0], _Function)
 
 
+def _constant_truth(expr: ast.expr) -> bool | None:
+    if isinstance(expr, ast.Constant):
+        return bool(expr.value)
+    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
+        value = _constant_truth(expr.operand)
+        return None if value is None else not value
+    return None
+
+
+def _empty_loop(statement: ast.stmt) -> bool:
+    if isinstance(statement, ast.While):
+        return _constant_truth(statement.test) is False
+    return (isinstance(statement, ast.For) and isinstance(statement.iter, (ast.List, ast.Tuple))
+            and not statement.iter.elts)
+
+
 def _reachable(nodes: _Nodes) -> _Nodes:
     if not _is_test(nodes):
         return nodes
@@ -90,14 +106,18 @@ def _reachable(nodes: _Nodes) -> _Nodes:
         for index, statement in enumerate(statements):
             exits = isinstance(statement, (ast.Return, ast.Raise, ast.Break, ast.Continue))
             if isinstance(statement, ast.If):
-                if isinstance(statement.test, ast.Constant):
-                    live, unreachable = (statement.body, statement.orelse) if statement.test.value else (
+                condition = _constant_truth(statement.test)
+                if condition is not None:
+                    live, unreachable = (statement.body, statement.orelse) if condition else (
                         statement.orelse, statement.body)
                     discard(unreachable)
                     exits = block(live)
                 else:
                     left, right = block(statement.body), block(statement.orelse)
                     exits = left and right
+            elif _empty_loop(statement):
+                discard(statement.body)
+                exits = block(statement.orelse)
             elif not isinstance(statement, (_Function, ast.ClassDef)):
                 nested(statement)
             if exits:
@@ -193,7 +213,28 @@ def _reruns(nodes: _Nodes, aliases: dict[str, str]) -> Iterator[str]:
             yield "retry loop"
 
 
+def _swallows_assertion(handler: ast.ExceptHandler) -> bool:
+    types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    if not any(_name(kind) in {"AssertionError", "builtins.AssertionError"} for kind in types):
+        return False
+    if not isinstance(handler.body[-1], ast.Raise):
+        return True
+    return any(isinstance(child, (ast.Return, ast.Break, ast.Continue))
+               for statement in handler.body[:-1] for child in ast.walk(statement))
+
+
+def _swallowed_assertions(nodes: _Nodes) -> Iterator[str]:
+    assertions = {node for node in nodes if isinstance(node, ast.Assert)}
+    for node in nodes:
+        if not isinstance(node, (ast.Try, ast.TryStar)) or not any(map(_swallows_assertion, node.handlers)):
+            continue
+        for statement in node.body:
+            for _ in assertions.intersection(ast.walk(statement)):
+                yield "swallowed AssertionError"
+
+
 def _broad_exceptions(nodes: _Nodes) -> Iterator[str]:
+    yield from _swallowed_assertions(nodes)
     for node in nodes:
         if isinstance(node, ast.ExceptHandler):
             if node.type is None:
@@ -209,7 +250,13 @@ def _broad_exceptions(nodes: _Nodes) -> Iterator[str]:
                 yield _name(kind)
 
 
+def _truthy_tuple(test: ast.expr) -> bool:
+    return isinstance(test, ast.Tuple) and any(not isinstance(item, ast.Starred) for item in test.elts)
+
+
 def _always_true(test: ast.expr) -> bool:
+    if _truthy_tuple(test):
+        return True
     if isinstance(test, ast.Constant):
         return bool(test.value)
     if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or):
@@ -225,6 +272,9 @@ def _assert_weakened(old: _Nodes, new: _Nodes) -> bool:
                        if isinstance(node, ast.Assert) and _always_true(node.test))
 
     added = truthy(new) - truthy(old)
+    if any(isinstance(node, ast.Assert) and _truthy_tuple(node.test) and ast.dump(node.test) in added
+           for node in new):
+        return True
     return bool(added) and sum(added.values()) > _assert_count(new) - _assert_count(old)
 
 

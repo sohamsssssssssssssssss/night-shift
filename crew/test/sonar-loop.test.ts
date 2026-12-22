@@ -141,7 +141,7 @@ test('a rejected revision keeps the original draft, trials and diff in the repor
   const html = readFileSync(join(dir, 'morning-report.html'), 'utf8');
   assert.match(html, /NEEDS_HUMAN.*Sonar gate failed on draft PR #1/);
   assert.match(html, /59 trials · 59 passed/);
-  assert.match(html, /Draft PR #1<\/a> · Sonar gate: ERROR/);
+  assert.match(html, /click#1<\/a> · Sonar gate: ERROR/);
   assert.match(html, /Sonar revision: attempted · REJECTED/);
   assert.doesNotMatch(html, /invalid revision/);
 });
