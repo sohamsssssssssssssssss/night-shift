@@ -364,6 +364,33 @@ def _duration(seconds: float) -> str:
 _RUN_EVENTS = {'crash.detected', 'run.resumed', 'ENVELOPE_BLOCK', 'run.finished'}
 
 
+def _recovery_lines(events: list[dict]) -> dict[int, str]:
+    """Only claim a count when a resumed verdict confirms the completed batch."""
+    lines = {}
+    completed = None
+    crashed = False
+    resume = None
+    for i, row in enumerate(events):
+        event = row['event']
+        data = row.get('data', {})
+        if event == 'candidate.complete':
+            completed = (row.get('job'), data.get('target'))
+            resume = None
+        elif event == 'crash.detected':
+            crashed = True
+            resume = None
+        elif event == 'run.resumed' and crashed:
+            crashed = False
+            resume = i
+            lines[i] = 'The process was stopped mid-run. It resumed from the last checkpoint.'
+        elif event == 'verdict' and resume is not None:
+            total = data.get('total')
+            if type(total) is int and total > 0 and completed == (row.get('job'), total):
+                lines[resume] = f'The process was stopped mid-run. It resumed and kept all {total:,} finished trials.'
+            resume = None
+    return lines
+
+
 def _event_label(event: str, data: dict) -> str:
     if event == 'baseline.complete':
         return f"Baseline done: {data['failed']:,}/{data['total']:,} failed"
@@ -440,14 +467,15 @@ def _revision_time(row: dict, metric: dict, zone: ZoneInfo) -> None:
     metric[field] = datetime.fromisoformat(row['ts']).astimezone(zone).strftime('%H:%M:%S %Z')
 
 
-def _timeline(cases: list[dict], events: list[dict], jobs: set[str], zone: ZoneInfo) -> tuple[str, list[dict]]:
+def _timeline(cases: list[dict], events: list[dict], jobs: set[str], zone: ZoneInfo,
+              recoveries: dict[int, str]) -> tuple[str, list[dict]]:
     metrics = [{'calls': 0, 'seconds': 0.0, 'timed': 0, 'tokens': Counter()} for _ in cases]
     pending = [{} for _ in cases]
     items = []
     opened = set()
     replaced = {row['pr']: _label(case['pr']) for case in cases if case.get('pr')
                 for row in case.get('sonar_history', [])}
-    for row, index in _event_cases(cases, events):
+    for i, (row, index) in enumerate(_event_cases(cases, events)):
         metric = metrics[index] if index is not None else {}
         if row['event'] == 'run.resumed':
             for starts in pending:
@@ -470,6 +498,8 @@ def _timeline(cases: list[dict], events: list[dict], jobs: set[str], zone: ZoneI
         if event in {'pr.opened', 'sonar.gate'}:
             opened.add(pr)
         label = _event_label(event, data)
+        if i in recoveries:
+            label += ' · ' + recoveries[i]
         if index is not None and event not in {'crash.detected', 'run.resumed', 'run.finished'}:
             label = f'Case {index + 1} · {label}'
         items.append(f'<li>{time} · {escape(_public(label, jobs))}</li>')
@@ -671,12 +701,13 @@ def _ending(reason: str) -> str:
     return f'The run ended: {reason}.' if reason else 'The run ended.'
 
 
-def _story(cases: list[dict], events: list[dict], metrics: list[dict], zone: ZoneInfo, jobs: set[str]) -> str:
+def _story(cases: list[dict], events: list[dict], metrics: list[dict], zone: ZoneInfo, jobs: set[str],
+           recoveries: dict[int, str]) -> str:
     lines = []
     reason = ''
-    for row, index in _event_cases(cases, events):
+    for i, (row, index) in enumerate(_event_cases(cases, events)):
         event = row['event']
-        text = ''
+        text = recoveries.get(i, '')
         if event == 'run.started':
             text = 'The night shift started.'
         elif event == 'ENVELOPE_BLOCK':
@@ -692,7 +723,7 @@ def _story(cases: list[dict], events: list[dict], metrics: list[dict], zone: Zon
             lines.append(f'<li><time>{time}</time><span>{escape(_public(text, jobs))}</span></li>')
     if not lines:
         return ''
-    return '<h2>The night in five lines</h2><ol class="story">' + ''.join(lines[:8]) + '</ol>'
+    return '<h2>The night at a glance</h2><ol class="story">' + ''.join(lines[:8]) + '</ol>'
 
 
 def _concerns(case: dict, comparison: dict, metric: dict):
@@ -715,7 +746,8 @@ def _concerns(case: dict, comparison: dict, metric: dict):
             yield f'The {stage} had {errors:,} trial errors.'
 
 
-def _doubts(summary: dict, comparisons: dict, events: list[dict], metrics: list[dict], jobs: set[str]) -> str:
+def _doubts(summary: dict, comparisons: dict, events: list[dict], metrics: list[dict], jobs: set[str],
+            recoveries: dict[int, str]) -> str:
     items = []
     order = sorted(range(len(metrics)), key=lambda i: ('seed' not in metrics[i]['checks'], 'others' not in metrics[i]['checks']))
     for i in order:
@@ -724,6 +756,8 @@ def _doubts(summary: dict, comparisons: dict, events: list[dict], metrics: list[
         if notes:
             label = escape(_public(_project(case), jobs))
             items.append(f'<li><a href="#case-{i}">{label}</a> · {escape(_public(notes, jobs))}</li>')
+    if recoveries:
+        items.append('<li>A crash interrupted the run. The process resumed from its checkpoint.</li>')
     if gap := _gap_seconds(events):
         items.append(f'<li>Heartbeat gaps totalled {_duration(gap)}.</li>')
     if any(m['calls'] and not m['tokens'] for m in metrics) or (summary.get('calls') and not any(m['tokens'] for m in metrics)):
@@ -750,7 +784,8 @@ def render(summary: dict, events: list[dict], judge: dict | None = None) -> str:
         cases.append(case)
     summary = dict(summary, cases=cases)
     jobs = {case[key] for case in cases for key in ('job', 'revision_job') if case.get(key) not in (None, _MASK)}
-    timeline, metrics = _timeline(cases, events, jobs, zone)
+    recoveries = _recovery_lines(events)
+    timeline, metrics = _timeline(cases, events, jobs, zone, recoveries)
     for case, metric in zip(cases, metrics):
         metric['checks'] = _checks(case, comparisons.get(case['test'], {}))
     mode = 'Simulated executor' if summary['simulated'] else 'Real Docker executor'
@@ -760,9 +795,9 @@ def render(summary: dict, events: list[dict], judge: dict | None = None) -> str:
                        for i, case in enumerate(cases))
     return f"""{_HEADER}
 {_headline(summary, events)}
-{_story(cases, events, metrics, zone, jobs)}
+{_story(cases, events, metrics, zone, jobs, recoveries)}
 {_decisions(cases, comparisons, jobs, metrics)}
-{_doubts(summary, comparisons, events, metrics, jobs)}
+{_doubts(summary, comparisons, events, metrics, jobs, recoveries)}
 {_banner(summary, comparisons, window, mode, metrics, events)}
 {articles}
 <section><details><summary>Timeline</summary>{timeline}</details></section>

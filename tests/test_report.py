@@ -39,6 +39,25 @@ def test_report_patch_sizes():
     assert 'Median patch size:' not in render(summary, [])
 
 
+def test_crash_report(tmp_path):
+    run = DEMO.parents[1] / 'runs/20261220-101711'
+    for name in ('summary.json', 'events.jsonl'):
+        (tmp_path / name).write_bytes((run / name).read_bytes())
+    with patch('nightshift.report.sonar.inspect_pr', return_value={}):
+        html = generate(tmp_path).read_text()
+    story, timeline = html.split('<summary>Timeline</summary>')
+    for section in (story, timeline):
+        assert 'It resumed and kept all 3,079 finished trials.' in section
+    assert 'A crash interrupted the run.' in story.split('What went wrong / what to doubt')[1]
+
+
+def test_clean_resume_is_not_a_crash():
+    summary = json.loads((DEMO / 'summary.json').read_text())
+    events = [dict(ts=summary['start'], event='run.resumed', job='night', data={})]
+    html = render(summary, events)
+    assert 'stopped mid-run' not in html and 'A crash interrupted' not in html
+
+
 def test_mixed_report(monkeypatch):
     monkeypatch.delenv('NIGHTSHIFT_REPORT_TZ', raising=False)
     summary = json.loads((DEMO / 'summary.json').read_text())
@@ -63,6 +82,7 @@ def test_mixed_report(monkeypatch):
     assert html.count('PLANTED PATCH (demo, not written by the engineer)') == 1
     assert '<script>' not in html and 'javascript:' not in html and '<step>' not in html
     assert 'crash.detected' in html and 'run.resumed' in html
+    assert 'It resumed from the last checkpoint.' in html and 'kept all' not in html
     assert 'workflow.step.retrying' not in html
     low, high = cp_interval(3, 10, 0.975)
     assert f'{low:.2%}–{high:.2%}' in html
@@ -203,7 +223,7 @@ def test_final_run_review_path(monkeypatch):
     assert 'Run at a glance' not in html
     for fact in ('0 in 42,103 trials', '6h 30m, no gaps', 'Tirion calls</dt><dd>4',
                  'Check the fixed random seed, then review', 'Check the other tests touched, then review',
-                 'Review, then merge if you agree', 'The night in five lines'):
+                 'Review, then merge if you agree', 'The night at a glance'):
         assert fact in top
     story = top.split('<ol class="story">')[1].split('</ol>')[0]
     assert story.count('<li>') == 7
