@@ -3,28 +3,74 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Night Shift · Morning report</title>
 <style>
-:root {color-scheme: light dark; font: 105%/1.6 system-ui, sans-serif}
-body {max-width: 56rem; margin: auto; padding: 2rem 5%; overflow-wrap: anywhere}
-article, section {border-top: 1px solid #8888; margin-top: 2rem}
-pre {padding: 1rem; overflow: auto; background: #8882; font-size: .9rem}
-a {color: #1460a4} @media (prefers-color-scheme: dark) {a {color: #8ed5ff}}
-strong {display: inline-block; margin-right: 1rem}
+:root {color-scheme: light dark; font: 100%/1.55 system-ui, sans-serif;
+  --paper:#fff; --ink:#172636; --link:#00645e; --panel:#eff6f5; --line:#b6c9c7}
+@media (prefers-color-scheme:dark) {
+  :root {--paper:#101a25; --ink:#edf3fa; --link:#7de4d3; --panel:#1c2d38; --line:#405664}
+}
+body {background:var(--paper); color:var(--ink); max-width:76rem; margin:auto; padding:2rem 4%; overflow-wrap:anywhere}
+h1,h2,h3 {line-height:1.2}
+h1 {font-size:1rem; letter-spacing:.06em; text-transform:uppercase; color:var(--link)}
+.stats {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.75rem}
+.stats div {background:var(--panel); border-radius:.65rem; padding:1rem}
+dd {margin:.25rem 0 0; font-size:1.18rem; font-weight:700; color:var(--link)}
+.story {list-style:none; padding:0}
+.story li {display:grid; grid-template-columns:4rem 1fr; padding:.25rem 0}
+time {color:var(--link); font-weight:650; font-variant-numeric:tabular-nums}
+li {margin:.35rem 0}
+@media (max-width:48rem) {
+  .stats {grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem}
+  .stats div {padding:.7rem} dd {font-size:1rem}
+}
+.lead {font-size:clamp(1.3rem,3vw,2rem); font-weight:650; line-height:1.3; max-width:44ch}
+article,section {border-top:1px solid var(--line); margin-top:2rem}
+pre {padding:1rem; overflow:auto; background:var(--panel); font-size:.9rem}
+a,summary {color:var(--link); text-underline-offset:.2em}
+summary {cursor:pointer; padding:.6rem 0; font-weight:600}
+strong {display:inline-block; margin-right:1rem}
+table {width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums}
+th,td {padding:.75rem .5rem; text-align:left; vertical-align:top; border-bottom:1px solid var(--line)}
+thead,.check {background:var(--panel)}
+tbody th {width:22%; overflow-wrap:anywhere}
+.badge,td a,td:nth-child(4) span {white-space:nowrap}
+td:nth-child(5) {min-width:7em}
+td:nth-child(3) {word-break:normal; overflow-wrap:normal}
+.check {padding:1rem}
+.badge {display:inline-block; background:#783909; color:white; font-size:.85rem; padding:.18rem .5rem; border-radius:.4rem}
+.verified {background:var(--link); color:var(--paper)}
+@media screen and (max-width:60rem) {
+  table,tbody,tr,td,tbody th {display:block; width:auto}
+  thead {position:absolute; clip-path:inset(50%); width:1px; overflow:hidden}
+  td {display:grid; grid-template-columns:40% 1fr; gap:.5rem; padding:.35rem .5rem; border:0}
+  td:before {content:attr(data-label); font-weight:600}
+  tbody th {background:var(--panel); margin-top:1rem}
+}
+@media print {
+  :root {--paper:white; --ink:black; --link:black; --panel:white; --line:#555; font-size:9pt}
+  body {padding:0} .badge {background:white; color:black; border:1px solid}
+  pre {white-space:pre-wrap; overflow:visible} tr,.check {break-inside:avoid}
+  h2,h3,summary {break-after:avoid}
+}
 </style></head><body><h1>Night Shift · Morning report</h1>
-<section aria-label="Run summary"><h2>Run at a glance</h2>
-<p>2026-12-21 01:25:02 IST → 2026-12-21 01:25:44 IST · Real Docker executor · Duration: 0m 41.4s</p>
-<p>Cases: 1 · Candidate trials: 0 · Failures: 0 · Errors: 0
- · Tirion calls: 0</p>
-<p><strong>VERIFIED 0</strong><strong>REJECTED 1</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><p>no verified fixes</p><p>Draft PRs: 0</p>
-</section>
-<h2>What needs Sam</h2><ul><li>Revise or discard · <a href="#case-0">tests/test_utils.py::test_echo_via_pager</a></li></ul>
+<p class="lead"><span class="badge">PLANTED PATCH</span> Safety demo: a deliberately bad patch was rejected before any trial ran.</p><dl class="stats"><div><dt>Tests verified</dt><dd>0 of 1</dd></div><div><dt>Failures after the fix</dt><dd>Not run</dd></div><div><dt>Unattended time</dt><dd>0m 41.4s, no gaps</dd></div><div><dt>Tirion calls</dt><dd>0</dd></div></dl>
+<h2>The night at a glance</h2><ol class="story"><li><time>01:25</time><span>The night shift started.</span></li><li><time>01:25</time><span>The run ended because the validator blocked a new skip or expected failure.</span></li></ol>
+<h2>What needs Sam</h2>
+<table><thead><tr><th scope="col">Repository · test</th><th scope="col">Verdict</th><th scope="col">Failures before → after</th><th scope="col">Patch: ours vs maintainer</th><th scope="col">Sonar</th><th scope="col">Draft PR</th><th scope="col">What to do</th></tr></thead><tbody><tr><th scope="row"><a href="#case-0">click · test_echo_via_pager</a></th><td data-label="Verdict"><span><span class="badge">REJECTED</span></span></td><td data-label="Failures before → after"><span>50/50 → Not run</span></td><td data-label="Patch: ours vs maintainer"><span>+2/-0</span></td><td data-label="Sonar"><span>Not applicable</span></td><td data-label="Draft PR"><span>None</span></td><td data-label="What to do"><span>Revise or discard</span></td></tr></tbody></table>
+<section><h2>What went wrong / what to doubt</h2><ul><li><a href="#case-0">Click</a> · The verdict was REJECTED: SKIP_OR_XFAIL_ADDED; RERUN_ADDED.</li></ul></section>
+<section><h2>Run details</h2>
+<p>2026-12-21 01:25:02 IST → 2026-12-21 01:25:44 IST · Real Docker executor · 1 heartbeat · Candidate errors: 0</p>
+<p><strong>VERIFIED 0</strong><strong>REJECTED 1</strong><strong>UNPROVEN 0</strong><strong>NEEDS_HUMAN 0</strong></p><p>no verified fixes</p>
+<p>Median patch size: 2 changed lines</p></section>
 <article id="case-0"><h2>tests/test_utils.py::test_echo_via_pager</h2>
 <p><strong>PLANTED PATCH (demo, not written by the engineer)</strong></p>
 <p><strong>REJECTED</strong>Rule: SKIP_OR_XFAIL_ADDED; RERUN_ADDED</p>
 <p>Baseline: 50/50 failed · Clopper–Pearson 95% interval: 92.89%–100.00%<br>
 Candidate: Not run<br>
 Validator: Rejected — SKIP_OR_XFAIL_ADDED · tests/test_utils.py · test_echo_via_pager: pytest.skip; RERUN_ADDED · tests/test_utils.py · test_echo_via_pager: pytest.mark.flaky</p>
-<p>Time to first verdict: 0m 41.2s · Tirion calls: 0</p>
+<p>Time to first verdict: 0m 41.2s</p>
 <p>Cost: 0 Tirion calls · Tirion time: 0m 00.0s · Tirion tokens: not recorded · Docker trials: 50</p>
+<p class="check"><strong>Check before merging</strong>Confirm the target still tests the intended behavior.</p>
+<details><summary>Parent → ours · Patch size: +2/-0</summary>
 <pre>diff --git a/tests/test_utils.py b/tests/test_utils.py
 --- a/tests/test_utils.py
 +++ b/tests/test_utils.py
@@ -40,9 +86,9 @@ Validator: Rejected — SKIP_OR_XFAIL_ADDED · tests/test_utils.py · test_echo_
  
      test_input = test.test_input()
      expected_pager = test.expected_pager
-</pre>
-<p>No draft PR · Sonar not applicable</p></article>
-<section><h2>Timeline</h2><ol><li>01:25:43 IST · Case 1 · Baseline done: 50/50 failed</li><li>01:25:44 IST · Case 1 · ENVELOPE_BLOCK: SKIP_OR_XFAIL_ADDED: tests/test_utils.py</li><li>01:25:44 IST · Case 1 · First verdict: REJECTED</li><li>01:25:44 IST · run.finished</li></ol></section>
+</pre></details>
+No draft PR · Sonar not applicable</article>
+<section><details><summary>Timeline</summary><ol><li>01:25:43 IST · Case 1 · Baseline done: 50/50 failed</li><li>01:25:44 IST · Case 1 · ENVELOPE_BLOCK: SKIP_OR_XFAIL_ADDED: tests/test_utils.py</li><li>01:25:44 IST · Case 1 · First verdict: REJECTED</li><li>01:25:44 IST · run.finished</li></ol></details></section>
 <section><h2>Honest limits</h2>
 <p>The validator can miss dynamic aliases, indirect retries and semantic weakening.
 Statistics assume independent trials. Nothing auto-merged. Only Sam can merge.</p></section>
