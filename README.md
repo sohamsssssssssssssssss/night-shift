@@ -19,6 +19,85 @@ Night Shift checks the patch and measures the result independently of the agent;
 - **SonarQube Cloud:** [Main dashboard](https://sonarcloud.io/dashboard?id=sohamsssssssssssssssss_night-shift).
 - **Demo video:** Link added before submission.
 
+## Try the crash test yourself (about 5 minutes)
+
+Use two macOS terminals in the same fresh checkout. Plug in the Mac and keep the lid open. You need Python 3.12, Node.js 22.18+ with npm, Git and `sqlite3`. From the checkout root, install the dependencies once:
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install --require-hashes --only-binary :all: -r requirements.txt
+npm --prefix crew ci --ignore-scripts
+```
+
+### Build the demo image
+
+For real trials, start Docker Desktop or OrbStack and have the Tirion CLI on `PATH`, signed in to ChatGPT. The [smoke plan](night-plan.json) runs one sample test and opens no PR. In terminal A:
+
+```sh
+tirion auth status
+# If chatgpt isn't configured, run: tirion auth login chatgpt
+docker build -t nightshift-pytest:local -f samples/flaky-demo/Dockerfile samples/flaky-demo
+scripts/night.sh night-plan.json
+```
+
+Save the printed `Run:` ID and `Resume:` command. In terminal B, paste just the ID when prompted:
+
+```sh
+printf 'Run ID: '; read -r id
+run="runs/$id"
+tail -n +1 -f "$run/events.jsonl"
+```
+
+Wait for `step.started` with `"step":"candidate"`. Press Ctrl-C in **B** to stop only `tail`. Close terminal A's window, **or** use B to identify the worker:
+
+```sh
+pid=$(awk '/node PID/ {print $6; exit}' "$run/stdout.log")
+ps -p "$pid" -o pid,command
+```
+
+Only if that PID is `node src/night.ts --plan night-plan.json`, stop it in B:
+
+```sh
+kill -9 "$pid"
+```
+
+Resume promptly in B with the command printed by A (equivalent below). Don't start another plan or delete `state/`. A surviving trial may finish before recovery.
+
+```sh
+npm --prefix crew run night -- --resume "$run"
+```
+
+You needn't wait for the full ten-minute budget. To watch progress, run the ID and `tail` commands again in a separate terminal. After a new `candidate.complete`, press Ctrl-C once in the resumed terminal and let it stop cleanly. In B, check the evidence:
+
+```sh
+grep -E 'crash\.detected|run\.resumed|candidate\.complete' "$run/events.jsonl"
+sqlite3 -header -column "state/crew/hash-$id/ledger.sqlite3" 'SELECT count(*) AS total_attempts, count(DISTINCT idempotency_key) AS distinct_attempts FROM attempts;'
+```
+
+The new process logs `crash.detected` then `run.resumed`. The two counts should match: each completed attempt has a unique key.
+
+### Offline variant — simulated trials only
+
+After dependency setup, skip Docker and Tirion entirely. This exercises recovery, **not** a real fix. In A:
+
+```sh
+npm --prefix crew run night -- --plan night-plan.json --simulate
+```
+
+In B, enter the ID after `Night` from A:
+
+```sh
+printf 'Run ID: '; read -r id
+run="state/simulated-runs/$id"
+tail -n +1 -f "$run/events.jsonl"
+```
+
+Candidate rounds go by quickly. Once they start, stop `tail` in B and close A, or use `kill -9` with the `node PID` printed in A after checking it with `ps`. Resume in B and use the same evidence commands above; the saved run stays simulated.
+
+```sh
+npm --prefix crew run night -- --resume "$run"
+```
+
 ## How it works
 
 ```text
@@ -84,7 +163,7 @@ npm --prefix crew ci
 tirion --version
 ```
 
-For the [smoke plan](night-plan.json), provide a local `nightshift-pytest:local` image with Python and pytest. For the [real replay plan](night-plan-real.json), replace the machine-specific repo paths with parent-only checkouts and build the [target images](targets/README.md#local-setup-and-draft-publication). Set `draft_pr` to `null` for local-only runs; otherwise verify the configured fork bases. See the [plan schema](night-plan.schema.json).
+For the [smoke plan](night-plan.json), [build the demo image](#build-the-demo-image). For the [real replay plan](night-plan-real.json), replace the machine-specific repo paths with parent-only checkouts and build the [target images](targets/README.md#local-setup-and-draft-publication). Set `draft_pr` to `null` for local-only runs; otherwise verify the configured fork bases. See the [plan schema](night-plan.schema.json).
 
 ```sh
 scripts/night.sh night-plan.json                  # scripts/night.sh <plan>
@@ -174,6 +253,8 @@ We mined local history in filelock, uvicorn, apscheduler, urllib3, and flask for
 - **Refusal handling.** Validator refusals for both planted and real engineer patches are reported as `REJECTED`; other envelope refusals remain `NEEDS_HUMAN`. Both block trials and PRs.
 
 ## Honest history
+
+Before the event, from 14 to 16 Dec, we practised in a separate folder with other AI tools to plan the approach. This repository was written from scratch from 18 Dec; a comparison of the two found no shared functions and no identical five-line blocks.
 
 PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](https://github.com/sohamsssssssssssssssss/night-shift/pull/6), and [#8](https://github.com/sohamsssssssssssssssss/night-shift/pull/8) were merged with failing Sonar gates. Their follow-ups [#2](https://github.com/sohamsssssssssssssssss/night-shift/pull/2), [#7](https://github.com/sohamsssssssssssssssss/night-shift/pull/7), and [#9](https://github.com/sohamsssssssssssssssss/night-shift/pull/9) fixed the respective failures. After #8, the [ruleset](https://github.com/sohamsssssssssssssssss/night-shift/rules/29987772) made the gate mandatory. Earlier exposed SonarQube tokens were revoked; the project now requires no Sonar token.
 
