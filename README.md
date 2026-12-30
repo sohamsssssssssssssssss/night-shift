@@ -17,7 +17,7 @@ Night Shift checks the patch and measures the result independently of the agent;
 - **Discovery attempt:** [Seven candidates, none qualified](runs/discovery-20261221/).
 - **Earlier overnight run:** [Rendered morning report](https://htmlpreview.github.io/?https://github.com/sohamsssssssssssssssss/night-shift/blob/main/runs/20261220-115814/morning-report.html) · [recorded summary](runs/20261220-115814/summary.json).
 - **SonarQube Cloud:** [Main dashboard](https://sonarcloud.io/dashboard?id=sohamsssssssssssssssss_night-shift).
-- **Demo video:** Link added before submission.
+- **Demo video:** [Watch on YouTube (2:20)](https://youtu.be/tNsuJBt09MI).
 
 ## Try the crash test yourself (about 5 minutes)
 
@@ -292,6 +292,7 @@ PRs [#1](https://github.com/sohamsssssssssssssssss/night-shift/pull/1), [#6](htt
 | OpenAI GPT-6.2 Sol via Tirion | Development of later PRs, and the pinned headless engineer in the final night run. |
 | NVIDIA Nemotron | One abandoned attempt. |
 | Anthropic Claude | Planning, task prompts, and diff review; wrote no merged code directly. |
+| Demo video | Real screen recordings and Sam's own voice, edited with GPT-6.3 Astra. Claude helped write the narration. |
 
 Development PRs use Sonar-gated auto-merge; Sam reviews. Runner, validator, verdict, and envelope changes were reviewed by Claude before Sam merged them, except report and judge PR #30, which was merged first and reviewed afterwards. Night Shift never merged fork PRs.
 
@@ -306,8 +307,8 @@ Development PRs use Sonar-gated auto-merge; Sam reviews. Runner, validator, verd
 | Real open-source replay targets | [Inventory](targets/cases.json); 3 qualified out of the goal of 8. |
 | Six-hour autonomous run with logs | [Final run events](runs/20261221-213815/events.jsonl); **6h 30m**, **391 heartbeats**, no gaps. |
 | Morning report with results | [Final morning report](runs/20261221-213815/morning-report.html) and [planted rejection report](runs/20261220-195502/morning-report.html). |
-| Demo video | Link added before submission. |
-| Feedback form | To submit. |
+| Demo video | [Watch on YouTube (2:20)](https://youtu.be/tNsuJBt09MI). |
+| Feedback form | Included in the submission form. |
 | AI disclosure and license | [AI tools used](#ai-tools-used) and [MIT](LICENSE). |
 
 ## License
